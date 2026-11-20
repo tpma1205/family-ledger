@@ -102,3 +102,8 @@ export function toExpensePayload(draft, { amount, category, categorySource, aiMo
     raw_extract: raw ?? null,
   }
 }
+
+// 編輯既有消費：沒改分類保留原來源，改了就是手動（AI 標示消失）
+export function categorySourceOnEdit({ originalCategory, originalSource, category }) {
+  return category === originalCategory ? (originalSource ?? 'manual') : 'manual'
+}

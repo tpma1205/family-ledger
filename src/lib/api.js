@@ -39,3 +39,36 @@ export async function updateRecord(kind, id, fields) {
 export async function deleteRecord(kind, id) {
   return supabase.from(table(kind)).delete().eq('id', id).then(unwrap)
 }
+
+// ---- AI（Edge Function `ai`，契約見 .scratch/family-ledger/issues/10） ----
+export const AI_TIMEOUT_MS = 3000
+const CATEGORY_KEYS = ['food', 'transport', 'home', 'bills', 'clothing', 'education', 'entertainment', 'other']
+
+// 表單只需分辨「AI 失敗」；原因（逾時、未部署、非法回應…）只留在 console
+export class AiError extends Error {
+  constructor(reason) {
+    super('AI 選擇失敗')
+    this.name = 'AiError'
+    this.reason = reason
+  }
+}
+
+// 依內容請 Jev 選分類，回傳 { category, model }；任何錯誤或逾時都丟 AiError
+export async function classifyNote(text) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS)
+  try {
+    const { data, error } = await supabase.functions.invoke('ai', {
+      body: { action: 'classify', text },
+      signal: controller.signal,
+    })
+    if (error) throw error
+    if (!data || !CATEGORY_KEYS.includes(data.category)) throw new Error('invalid response')
+    return { category: data.category, model: typeof data.model === 'string' ? data.model : null }
+  } catch (e) {
+    console.error(e)
+    throw new AiError(controller.signal.aborted ? 'timeout' : 'failed')
+  } finally {
+    clearTimeout(timer)
+  }
+}

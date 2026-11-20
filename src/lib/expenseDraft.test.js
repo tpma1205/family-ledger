@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { decideSave, normalizeExtraction, findDuplicateInvoice, toExpensePayload } from './expenseDraft.js'
+import { categorySourceOnEdit, decideSave, normalizeExtraction, findDuplicateInvoice, toExpensePayload } from './expenseDraft.js'
 
 describe('決定存檔動作', () => {
   it('AI 關閉時直接手動存檔，內容空白也可以', () => {
@@ -179,5 +179,16 @@ describe('組成存檔欄位', () => {
     expect(p.amount).toBe(250)
     expect(p.note).toBeNull()
     expect(p.date).toBe('2026-09-19')
+  })
+})
+
+describe('編輯消費時的分類來源', () => {
+  it('沒改分類就保留原來源', () => {
+    expect(categorySourceOnEdit({ originalCategory: 'food', originalSource: 'ai', category: 'food' })).toBe('ai')
+    expect(categorySourceOnEdit({ originalCategory: 'food', originalSource: 'manual', category: 'food' })).toBe('manual')
+  })
+
+  it('改了分類就變手動', () => {
+    expect(categorySourceOnEdit({ originalCategory: 'food', originalSource: 'ai', category: 'home' })).toBe('manual')
   })
 })

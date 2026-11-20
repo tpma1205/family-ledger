@@ -5,6 +5,7 @@ import { formatShortDate } from '../lib/dates.js'
 import { fmtMoney } from '../lib/money.js'
 import { sum } from '../lib/ledger.js'
 import CategoryIcon from './CategoryIcon.vue'
+import AiStar from './AiStar.vue'
 
 // 分類消費清單：唯讀，紀錄由父層即時算好傳入
 const props = defineProps({ category: String, records: Array, periodTitle: String, showDate: Boolean })
@@ -28,7 +29,10 @@ const total = computed(() => sum(props.records))
       <ul v-else>
         <li v-for="r in records" :key="r.id">
           <span v-if="showDate" class="date num">{{ formatShortDate(r.date) }}</span>
-          <span class="note" :class="{ fallback: !r.note }">{{ r.note || label }}</span>
+          <span class="note" :class="{ fallback: !r.note }">
+            {{ r.note || label }}
+            <AiStar v-if="r.category_source === 'ai'" label="AI 判斷分類" />
+          </span>
           <span class="amount num">${{ fmtMoney(r.amount) }}</span>
         </li>
       </ul>

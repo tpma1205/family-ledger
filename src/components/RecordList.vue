@@ -4,6 +4,7 @@ import { categoryOf } from '../lib/categories.js'
 import { formatDate, formatMonthDay } from '../lib/dates.js'
 import { fmtMoney } from '../lib/money.js'
 import CategoryIcon from './CategoryIcon.vue'
+import AiStar from './AiStar.vue'
 import { useToday } from '../composables/useToday.js'
 
 const props = defineProps({ date: String, records: Array, loading: Boolean })
@@ -28,7 +29,10 @@ const label = (r) => (r.kind === 'deposit' ? '存入共同錢包' : r.note || ca
         <button class="row" @click="$emit('edit', r)">
           <CategoryIcon :kind="r.kind" :category="r.category" />
           <span class="text">
-            <span class="name">{{ label(r) }}</span>
+            <span class="name">
+              {{ label(r) }}
+              <AiStar v-if="r.kind === 'expense' && r.category_source === 'ai'" label="AI 判斷分類" />
+            </span>
             <span v-if="r.kind === 'expense' && r.note" class="cat">{{ categoryOf(r.category).label }}</span>
           </span>
           <span class="amount num" :class="r.kind">{{ r.kind === 'deposit' ? '+' : '' }}${{ fmtMoney(r.amount) }}</span>
