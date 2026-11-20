@@ -6,6 +6,7 @@ import { decideSave, categorySourceOnEdit, findDuplicateInvoice, toExpensePayloa
 import { classifyNote, extractReceipt, DUPLICATE_INVOICE } from '../lib/api.js'
 import { fileToJpegBase64 } from '../lib/receiptImage.js'
 import { fmtMoney } from '../lib/money.js'
+import { fmtPurchasedAt } from '../lib/dates.js'
 import CategoryIcon from './CategoryIcon.vue'
 import AiStar from './AiStar.vue'
 
@@ -53,22 +54,36 @@ const receipt = ref(null)
 const cameraInput = ref(null)
 const albumInput = ref(null)
 
+// 辨識進行中使用者改了狀態（移除收據、換存款）時，讓舊的辨識結果作廢
+let pickToken = 0
+
 function setKind(k) {
+  if (extracting.value || classifying.value) return
   kind.value = k
-  if (k === 'deposit') receipt.value = null
+  if (k === 'deposit') {
+    pickToken++
+    receipt.value = null
+  }
 }
 
+function removeReceipt() {
+  pickToken++
+  receipt.value = null
+}
+
+// AI 失敗：提示、關閉 AI 開關改手動；新增時才記住關閉（編輯不改變新增表單的預設，同 setAi）
 function failAi(message) {
   window.alert(message)
   aiOn.value = false
   category.value = manualDefault()
-  saveAiPref(false)
+  if (!isEdit) saveAiPref(false)
 }
 
 async function onPickImage(e) {
   const file = e.target.files?.[0]
   e.target.value = '' // 同一張可重選
   if (!file || working.value) return
+  const token = ++pickToken
   extracting.value = true
   try {
     let base64
@@ -76,16 +91,18 @@ async function onPickImage(e) {
       base64 = await fileToJpegBase64(file)
     } catch (err) {
       console.error(err)
-      window.alert('無法讀取這張圖片，請換一張')
+      if (token === pickToken) window.alert('無法讀取這張圖片，請換一張')
       return
     }
     let result
     try {
       result = await extractReceipt(base64)
     } catch {
+      if (token !== pickToken) return
       failAi('收據辨識失敗／逾時，已改為手動模式。金額、日期與內容都保留，請手動輸入。')
       return
     }
+    if (token !== pickToken || kind.value !== 'expense') return
     if (!result.ok) {
       window.alert('無法辨識金額，請手動輸入')
       return
@@ -100,11 +117,6 @@ async function onPickImage(e) {
   }
 }
 
-const TAIPEI = { timeZone: 'Asia/Taipei', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }
-const fmtPurchasedAt = (iso) => {
-  const t = iso && new Date(iso)
-  return t && !Number.isNaN(t.getTime()) ? t.toLocaleString('zh-TW', TAIPEI) : null
-}
 // 編輯收據來源的消費：唯讀顯示店名、消費時間、發票號碼、品項（不顯示統編與稅額）
 const savedReceipt = computed(() => {
   const r = props.record
@@ -174,15 +186,12 @@ async function submit() {
         fields.category_source = 'ai'
         if (model) fields.ai_model = model
       } catch {
-        classifying.value = false
-        window.alert('AI 選擇失敗／逾時，已改為手動選分類。金額、日期與內容都保留，請選好分類再儲存。')
-        // 失敗後關閉開關，也記住關閉；內容與金額保留，不存檔
-        aiOn.value = false
-        category.value = manualDefault()
-        saveAiPref(false)
+        // 內容與金額保留，不存檔
+        failAi('AI 選擇失敗／逾時，已改為手動選分類。金額、日期與內容都保留，請選好分類再儲存。')
         return
+      } finally {
+        classifying.value = false
       }
-      classifying.value = false
     } else {
       fields.category = category.value
       fields.category_source = isEdit
@@ -224,8 +233,8 @@ function del() {
     <div class="sheet" role="dialog" aria-modal="true" :aria-label="isEdit ? '修改紀錄' : '新增紀錄'">
       <div class="head">
         <div v-if="!isEdit" class="kind">
-          <button type="button" :class="{ on: kind === 'expense' }" @click="setKind('expense')">消費</button>
-          <button type="button" :class="{ on: kind === 'deposit' }" @click="setKind('deposit')">存款</button>
+          <button type="button" :class="{ on: kind === 'expense' }" :disabled="working" @click="setKind('expense')">消費</button>
+          <button type="button" :class="{ on: kind === 'deposit' }" :disabled="working" @click="setKind('deposit')">存款</button>
         </div>
         <template v-else>
           <button type="button" class="delete" :disabled="working" @click="del">刪除</button>
@@ -254,7 +263,7 @@ function del() {
               <span v-if="receipt.draft.invoiceNo" class="muted"> · {{ receipt.draft.invoiceNo }}</span>
               <span v-if="receipt.draft.items.length" class="muted"> · {{ receipt.draft.items.length }} 項</span>
             </p>
-            <button type="button" class="receipt-btn" :disabled="working" @click="receipt = null">移除</button>
+            <button type="button" class="receipt-btn" :disabled="working" @click="removeReceipt">移除</button>
           </template>
           <template v-else>
             <button type="button" class="receipt-btn" :disabled="working" @click="cameraInput.click()">拍照</button>

@@ -35,7 +35,7 @@ npx vitest run -t "餘額"   # 只跑符合名稱的測試
 
 ### 兩個容易漏的步驟
 
-- **新增消費分類**：要（a）跑 migration `alter type public.expense_category add value '<key>'`，（b）在 `src/lib/categories.js` 加圖示與顏色，（c）更新 `CONTEXT.md` 與 `docs/spec.md` 的分類清單。表單是 4 欄排列，分類數量最好維持 4 的倍數。
+- **新增消費分類**：要（a）跑 migration `alter type public.expense_category add value '<key>'`，（b）在 `src/lib/categories.js` 加圖示與顏色，（c）更新 `CONTEXT.md` 與 `docs/spec.md` 的分類清單，（d）在 Edge Function 的 `JEV_CATEGORIES`（`supabase/functions/ai/index.ts`）加上新 key 與分類說明，並重新部署該函式（沒更新的話 AI 不會選到新分類）。表單是 4 欄排列，分類數量最好維持 4 的倍數。
 - **新增資料表**：migration 裡必須同時寫 `grant ... to authenticated`（本專案不給 `anon` 任何權限）。Supabase 自 2026-10-30 起不再自動授權新表，漏了會 403。
 
 ## 部署

@@ -45,3 +45,13 @@ export const formatShortDate = (dateStr) => {
   const [, m, d] = dateStr.split('-')
   return `${Number(m)}/${Number(d)}`
 }
+
+// ISO 時間 → 台北時間顯示（例：2026/03/05 14:30）；空值或無法解析回傳 null
+// 用 formatToParts 自己組字串：不同 ICU 版本的 toLocaleString 分隔字元不一（可能是細空白），午夜也可能出現 24
+const TAIPEI = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+export const fmtPurchasedAt = (iso) => {
+  const t = iso && new Date(iso)
+  if (!t || Number.isNaN(t.getTime())) return null
+  const p = Object.fromEntries(TAIPEI.formatToParts(t).map(({ type, value }) => [type, value]))
+  return `${p.year}/${p.month}/${p.day} ${p.hour}:${p.minute}`
+}

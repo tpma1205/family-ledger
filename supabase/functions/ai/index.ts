@@ -9,6 +9,8 @@ const JEV_MODEL = 'jev-latest'
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages'
 const ANTHROPIC_MODEL = 'claude-haiku-5-5'
 const ANTHROPIC_VERSION = '2026-10-21'
+// 必須小於用戶端的逾時（src/lib/api.js 的 AI_TIMEOUT_MS 3000、EXTRACT_TIMEOUT_MS 25000），
+// 這樣函式能先回 timeout；改一邊要一起改
 const CLASSIFY_TIMEOUT_MS = 2500
 const EXTRACT_TIMEOUT_MS = 20000
 const MAX_TEXT_CHARS = 500
@@ -90,7 +92,8 @@ function firstPublishableKey(): string | undefined {
   }
 }
 
-// 以呼叫者的 JWT 確認身分，再查 members（RLS 只讓成員讀到列）
+// 以呼叫者的 JWT 查 members：唯一的 RLS policy 是 SELECT + is_member()，
+// 只有成員讀得到列；JWT 無效或非成員都是 0 列（或錯誤），一律視為未授權
 async function requireMember(req: Request) {
   const auth = req.headers.get('Authorization')
   if (!auth) throw unauthorized()
@@ -98,10 +101,12 @@ async function requireMember(req: Request) {
   const key = Deno.env.get('SUPABASE_ANON_KEY') ?? firstPublishableKey()
   if (!url || !key) throw upstream()
   const supabase = createClient(url, key, { global: { headers: { Authorization: auth } } })
-  const { data: userData, error: userError } = await supabase.auth.getUser(auth.replace(/^Bearer\s+/i, ''))
-  if (userError || !userData.user) throw unauthorized()
-  const { data, error } = await supabase.from('members').select('id').eq('id', userData.user.id)
-  if (error) throw upstream()
+  const { data, error } = await supabase.from('members').select('id').limit(1)
+  if (error) {
+    // 無效 JWT 由 PostgREST 回 PGRST30x；其餘（網路、5xx）才是上游問題
+    if (/^PGRST30[1-3]$/.test(error.code ?? '') || /jwt/i.test(error.message ?? '')) throw unauthorized()
+    throw upstream()
+  }
   if (!data || data.length === 0) throw unauthorized()
 }
 
@@ -160,7 +165,11 @@ const toStr = (v: unknown) => (typeof v === 'string' && v.trim() !== '' ? v.trim
 // 模型可能給出格式不對的值，不合規格就當作讀不到
 function toDate(v: unknown) {
   const s = toStr(v)
-  return s && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) ? s : null
+  if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null
+  // 2026-02-30 這類不存在的日期：Date.UTC 會進位，換回年月日後就不等於輸入
+  const [y, m, d] = s.split('-').map(Number)
+  const t = new Date(Date.UTC(y, m - 1, d))
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? s : null
 }
 function toPurchasedAt(v: unknown) {
   const s = toStr(v)

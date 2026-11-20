@@ -1,6 +1,7 @@
 // 薄薄一層 Supabase CRUD。記錄者由資料庫預設 auth.uid() 填入，前端不送。
 import { supabase } from './supabase.js'
 import { normalizeExtraction } from './expenseDraft.js'
+import { CATEGORIES } from './categories.js'
 
 const FRIENDLY = '無法連線，請稍後再試'
 export const DUPLICATE_INVOICE = '這張發票已記過'
@@ -45,8 +46,12 @@ export async function deleteRecord(kind, id) {
 }
 
 // ---- AI（Edge Function `ai`，契約見 .scratch/family-ledger/issues/10） ----
+// 用戶端逾時必須大於 Edge Function 自己的逾時，否則用戶端會先放棄、看不到函式回的 timeout：
+// classify 函式 2500 ms < 此處 3000 ms；extract 函式 20000 ms < 此處 25000 ms。
+// 兩邊的數字在 supabase/functions/ai/index.ts 的 CLASSIFY_TIMEOUT_MS／EXTRACT_TIMEOUT_MS，改一邊要一起改。
 export const AI_TIMEOUT_MS = 3000
-const CATEGORY_KEYS = ['food', 'transport', 'home', 'bills', 'clothing', 'education', 'entertainment', 'other']
+export const EXTRACT_TIMEOUT_MS = 25000
+const CATEGORY_KEYS = CATEGORIES.map((c) => c.key)
 
 // 表單只需分辨「AI 失敗」；原因（逾時、未部署、非法回應…）只留在 console
 export class AiError extends Error {
@@ -76,8 +81,6 @@ export async function classifyNote(text) {
     clearTimeout(timer)
   }
 }
-
-export const EXTRACT_TIMEOUT_MS = 20000
 
 // 送收據圖片（base64，不含 data: 前綴）辨識。
 // 成功回 { ok: true, draft, model, raw }；金額無效回 { ok: false, reason: 'amount' }；
