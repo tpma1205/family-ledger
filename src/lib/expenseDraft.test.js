@@ -1,0 +1,183 @@
+import { describe, it, expect } from 'vitest'
+import { decideSave, normalizeExtraction, findDuplicateInvoice, toExpensePayload } from './expenseDraft.js'
+
+describe('決定存檔動作', () => {
+  it('AI 關閉時直接手動存檔，內容空白也可以', () => {
+    expect(decideSave({ aiOn: false, note: '' })).toEqual({ action: 'save-manual' })
+    expect(decideSave({ aiOn: false, note: '午餐' })).toEqual({ action: 'save-manual' })
+  })
+
+  it('AI 開啟且內容有文字時呼叫 AI', () => {
+    expect(decideSave({ aiOn: true, note: '午餐' })).toEqual({ action: 'call-ai' })
+  })
+
+  it('AI 開啟但內容為空、只有空白或換行時要求填內容', () => {
+    for (const note of ['', '   ', '\n\t ', null, undefined]) {
+      expect(decideSave({ aiOn: true, note })).toEqual({ action: 'need-note' })
+    }
+  })
+})
+
+describe('整理辨識結果', () => {
+  const full = {
+    amount: 245, date: '2026-09-19', purchasedAt: '2026-09-19T12:34:00+08:00',
+    merchant: ' 全家便利商店 ', invoiceNo: 'ab-12345678', sellerTaxId: '12345678',
+    subtotal: 233, tax: 12, paymentMethod: '現金',
+    items: [{ name: '御飯糰', qty: 2, unitPrice: 35, amount: 70 }],
+  }
+
+  it('完整合法輸入整理後通過', () => {
+    expect(normalizeExtraction(full)).toEqual({
+      ok: true,
+      draft: { ...full, merchant: '全家便利商店', invoiceNo: 'AB12345678' },
+    })
+  })
+
+  it('金額不是正整數時失敗', () => {
+    for (const amount of [0, -5, 12.5, '245', null, undefined, NaN]) {
+      expect(normalizeExtraction({ ...full, amount })).toEqual({ ok: false, reason: 'amount' })
+    }
+  })
+
+  it('輸入不是物件時也回報金額錯誤', () => {
+    expect(normalizeExtraction(null)).toEqual({ ok: false, reason: 'amount' })
+  })
+
+  it('只有金額時其餘欄位為 null、品項為空陣列', () => {
+    expect(normalizeExtraction({ amount: 80 })).toEqual({
+      ok: true,
+      draft: {
+        amount: 80, date: null, purchasedAt: null, merchant: null, invoiceNo: null,
+        sellerTaxId: null, subtotal: null, tax: null, paymentMethod: null, items: [],
+      },
+    })
+  })
+
+  it('發票號碼去掉空白與連字號並轉大寫，格式不符變 null', () => {
+    expect(normalizeExtraction({ amount: 1, invoiceNo: ' ab - 12345678 ' }).draft.invoiceNo).toBe('AB12345678')
+    expect(normalizeExtraction({ amount: 1, invoiceNo: 'A12345678' }).draft.invoiceNo).toBeNull()
+    expect(normalizeExtraction({ amount: 1, invoiceNo: 'AB1234567' }).draft.invoiceNo).toBeNull()
+  })
+
+  it('統編必須剛好 8 位數字', () => {
+    expect(normalizeExtraction({ amount: 1, sellerTaxId: '1234567' }).draft.sellerTaxId).toBeNull()
+    expect(normalizeExtraction({ amount: 1, sellerTaxId: '123456789' }).draft.sellerTaxId).toBeNull()
+    expect(normalizeExtraction({ amount: 1, sellerTaxId: '1234567a' }).draft.sellerTaxId).toBeNull()
+  })
+
+  it('不存在的日期與壞掉的時間變 null', () => {
+    expect(normalizeExtraction({ amount: 1, date: '2026-02-30' }).draft.date).toBeNull()
+    expect(normalizeExtraction({ amount: 1, date: '2028-02-29' }).draft.date).toBe('2028-02-29')
+    expect(normalizeExtraction({ amount: 1, date: '2026/09/19' }).draft.date).toBeNull()
+    expect(normalizeExtraction({ amount: 1, purchasedAt: '昨天中午' }).draft.purchasedAt).toBeNull()
+  })
+
+  it('銷售額與稅額必須是非負整數', () => {
+    const d = normalizeExtraction({ amount: 1, subtotal: -1, tax: 1.5 }).draft
+    expect(d.subtotal).toBeNull()
+    expect(d.tax).toBeNull()
+    expect(normalizeExtraction({ amount: 1, tax: 0 }).draft.tax).toBe(0)
+  })
+
+  it('空字串視為 null', () => {
+    const d = normalizeExtraction({ amount: 1, merchant: '   ', paymentMethod: '' }).draft
+    expect(d.merchant).toBeNull()
+    expect(d.paymentMethod).toBeNull()
+  })
+
+  it('品項：數量預設 1、壞欄位變 null、沒有名稱的整項丟棄', () => {
+    const { draft } = normalizeExtraction({
+      amount: 100,
+      items: [
+        { name: '茶', unitPrice: 25, amount: 25 },
+        { name: ' 麵包 ', qty: 2, unitPrice: -1, amount: 3.5 },
+        { name: '', qty: 1, unitPrice: 10, amount: 10 },
+        { qty: 1, amount: 10 },
+        null,
+      ],
+    })
+    expect(draft.items).toEqual([
+      { name: '茶', qty: 1, unitPrice: 25, amount: 25 },
+      { name: '麵包', qty: 2, unitPrice: null, amount: null },
+    ])
+  })
+})
+
+describe('找重複發票', () => {
+  const expenses = [
+    { id: 1, invoice_no: null },
+    { id: 2, invoice_no: 'AB12345678' },
+    { id: 3 },
+  ]
+
+  it('有相同發票號碼時回傳該筆消費', () => {
+    expect(findDuplicateInvoice(expenses, 'AB12345678')).toBe(expenses[1])
+  })
+
+  it('大小寫與連字號不同但同號仍算重複', () => {
+    expect(findDuplicateInvoice(expenses, 'ab-12345678')).toBe(expenses[1])
+  })
+
+  it('沒有重複時回 null', () => {
+    expect(findDuplicateInvoice(expenses, 'CD87654321')).toBeNull()
+  })
+
+  it('號碼為空或格式不符時一律回 null，不會誤配 null 號碼的消費', () => {
+    for (const no of [null, undefined, '', '  ', 'xyz']) {
+      expect(findDuplicateInvoice(expenses, no)).toBeNull()
+    }
+  })
+
+  it('沒有任何消費時回 null', () => {
+    expect(findDuplicateInvoice([], 'AB12345678')).toBeNull()
+  })
+})
+
+describe('組成存檔欄位', () => {
+  it('手動消費只輸出手動欄位', () => {
+    expect(toExpensePayload(null, {
+      amount: 120, category: 'food', categorySource: 'manual', date: '2026-09-19', note: '午餐',
+    })).toEqual({
+      amount: 120, date: '2026-09-19', category: 'food', category_source: 'manual',
+      note: '午餐', source: 'manual',
+    })
+  })
+
+  it('手動消費由 AI 分類時帶上模型名稱', () => {
+    expect(toExpensePayload(null, {
+      amount: 120, category: 'food', categorySource: 'ai', aiModel: 'jev-1', date: '2026-09-19', note: '午餐',
+    })).toMatchObject({ category_source: 'ai', ai_model: 'jev-1', source: 'manual' })
+  })
+
+  it('收據消費帶上全部收據欄位並改用 snake_case', () => {
+    const draft = normalizeExtraction({
+      amount: 245, date: '2026-09-19', purchasedAt: '2026-09-19T12:34:00+08:00',
+      merchant: '全家', invoiceNo: 'AB12345678', sellerTaxId: '12345678',
+      subtotal: 233, tax: 12, paymentMethod: '現金',
+      items: [{ name: '御飯糰', qty: 2, unitPrice: 35, amount: 70 }],
+    }).draft
+    expect(toExpensePayload(draft, {
+      category: 'food', categorySource: 'ai', aiModel: 'jev-1',
+      date: '2026-09-20', source: 'receipt', note: '全家',
+      raw: { merchant: '全家' },
+    })).toEqual({
+      amount: 245, date: '2026-09-20', category: 'food', category_source: 'ai', ai_model: 'jev-1',
+      note: '全家', source: 'receipt',
+      purchased_at: '2026-09-19T12:34:00+08:00', merchant: '全家',
+      invoice_no: 'AB12345678', seller_tax_id: '12345678', subtotal: 233, tax: 12,
+      payment_method: '現金',
+      items: [{ name: '御飯糰', qty: 2, unit_price: 35, amount: 70 }],
+      raw_extract: { merchant: '全家' },
+    })
+  })
+
+  it('預覽中成員改過金額時以 options.amount 為準；內容空白存成 null', () => {
+    const draft = normalizeExtraction({ amount: 245 }).draft
+    const p = toExpensePayload(draft, {
+      amount: 250, category: 'other', categorySource: 'manual', date: '2026-09-19', source: 'receipt', note: '  ',
+    })
+    expect(p.amount).toBe(250)
+    expect(p.note).toBeNull()
+    expect(p.date).toBe('2026-09-19')
+  })
+})
