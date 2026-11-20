@@ -102,6 +102,7 @@ async function onDelete({ kind, id }) {
     :record="sheet.record"
     :default-date="selectedDay"
     :busy="saving"
+    :expenses="expenses"
     @save="onSave"
     @delete="onDelete"
     @close="closeSheet"

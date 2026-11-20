@@ -2,8 +2,10 @@
 import { ref, computed } from 'vue'
 import { CATEGORIES } from '../lib/categories.js'
 import { pressKey, isValidAmount } from '../lib/amountInput.js'
-import { decideSave, categorySourceOnEdit } from '../lib/expenseDraft.js'
-import { classifyNote } from '../lib/api.js'
+import { decideSave, categorySourceOnEdit, findDuplicateInvoice, toExpensePayload } from '../lib/expenseDraft.js'
+import { classifyNote, extractReceipt, DUPLICATE_INVOICE } from '../lib/api.js'
+import { fileToJpegBase64 } from '../lib/receiptImage.js'
+import { fmtMoney } from '../lib/money.js'
 import CategoryIcon from './CategoryIcon.vue'
 import AiStar from './AiStar.vue'
 
@@ -29,6 +31,7 @@ const props = defineProps({
   record: Object, // edit 時帶入，含 kind
   defaultDate: String,
   busy: Boolean,
+  expenses: { type: Array, default: () => [] }, // 檢查重複發票用
 })
 const emit = defineEmits(['save', 'delete', 'close'])
 
@@ -42,7 +45,77 @@ const note = ref(props.record?.note ?? '')
 const aiOn = ref(isEdit ? false : loadAiPref())
 const category = ref(aiOn.value ? null : (props.record?.category ?? 'food'))
 const classifying = ref(false)
-const working = computed(() => props.busy || classifying.value)
+const extracting = ref(false)
+const working = computed(() => props.busy || classifying.value || extracting.value)
+
+// 收據：辨識結果 { draft, raw, model }；成員確認（✓）才存檔
+const receipt = ref(null)
+const cameraInput = ref(null)
+const albumInput = ref(null)
+
+function setKind(k) {
+  kind.value = k
+  if (k === 'deposit') receipt.value = null
+}
+
+function failAi(message) {
+  window.alert(message)
+  aiOn.value = false
+  category.value = manualDefault()
+  saveAiPref(false)
+}
+
+async function onPickImage(e) {
+  const file = e.target.files?.[0]
+  e.target.value = '' // 同一張可重選
+  if (!file || working.value) return
+  extracting.value = true
+  try {
+    let base64
+    try {
+      base64 = await fileToJpegBase64(file)
+    } catch (err) {
+      console.error(err)
+      window.alert('無法讀取這張圖片，請換一張')
+      return
+    }
+    let result
+    try {
+      result = await extractReceipt(base64)
+    } catch {
+      failAi('收據辨識失敗／逾時，已改為手動模式。金額、日期與內容都保留，請手動輸入。')
+      return
+    }
+    if (!result.ok) {
+      window.alert('無法辨識金額，請手動輸入')
+      return
+    }
+    const { draft } = result
+    receipt.value = result
+    amount.value = String(draft.amount)
+    if (draft.date) date.value = draft.date
+    note.value = draft.merchant ?? note.value
+  } finally {
+    extracting.value = false
+  }
+}
+
+const TAIPEI = { timeZone: 'Asia/Taipei', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }
+const fmtPurchasedAt = (iso) => {
+  const t = iso && new Date(iso)
+  return t && !Number.isNaN(t.getTime()) ? t.toLocaleString('zh-TW', TAIPEI) : null
+}
+// 編輯收據來源的消費：唯讀顯示店名、消費時間、發票號碼、品項（不顯示統編與稅額）
+const savedReceipt = computed(() => {
+  const r = props.record
+  if (!isEdit || !r || r.kind !== 'expense' || r.source !== 'receipt') return null
+  return {
+    merchant: r.merchant,
+    purchasedAt: fmtPurchasedAt(r.purchased_at),
+    invoiceNo: r.invoice_no,
+    items: Array.isArray(r.items) ? r.items : [],
+  }
+})
 
 // 回到手動模式時的分類：編輯是原分類，新增是預設「食物」
 const manualDefault = () => props.record?.category ?? 'food'
@@ -81,8 +154,12 @@ function onNoteEnter(e) {
 
 async function submit() {
   if (!valid.value || working.value) return
-  const fields = { amount: Number(amount.value), date: date.value }
+  let fields = { amount: Number(amount.value), date: date.value }
   if (kind.value === 'expense') {
+    if (receipt.value && findDuplicateInvoice(props.expenses, receipt.value.draft.invoiceNo)) {
+      window.alert(DUPLICATE_INVOICE)
+      return
+    }
     fields.note = note.value.trim() || null
     const decision = decideSave({ aiOn: aiOn.value, note: note.value })
     if (decision.action === 'need-note') {
@@ -119,6 +196,19 @@ async function submit() {
       if (isEdit && fields.category_source === props.record.category_source) delete fields.category_source
     }
     if (!isEdit) fields.source = 'manual'
+    if (receipt.value) {
+      const { draft, raw } = receipt.value
+      fields = toExpensePayload(draft, {
+        amount: fields.amount,
+        category: fields.category,
+        categorySource: fields.category_source,
+        aiModel: fields.ai_model,
+        date: fields.date,
+        source: 'receipt',
+        note: fields.note,
+        raw,
+      })
+    }
   }
   emit('save', { kind: kind.value, id: props.record?.id, fields })
 }
@@ -134,8 +224,8 @@ function del() {
     <div class="sheet" role="dialog" aria-modal="true" :aria-label="isEdit ? '修改紀錄' : '新增紀錄'">
       <div class="head">
         <div v-if="!isEdit" class="kind">
-          <button type="button" :class="{ on: kind === 'expense' }" @click="kind = 'expense'">消費</button>
-          <button type="button" :class="{ on: kind === 'deposit' }" @click="kind = 'deposit'">存款</button>
+          <button type="button" :class="{ on: kind === 'expense' }" @click="setKind('expense')">消費</button>
+          <button type="button" :class="{ on: kind === 'deposit' }" @click="setKind('deposit')">存款</button>
         </div>
         <template v-else>
           <button type="button" class="delete" :disabled="working" @click="del">刪除</button>
@@ -156,6 +246,34 @@ function del() {
       </label>
 
       <template v-if="kind === 'expense'">
+        <div v-if="!isEdit" class="receipt-bar">
+          <p v-if="extracting" class="receipt-status" role="status">辨識中…</p>
+          <template v-else-if="receipt">
+            <p class="receipt-status">
+              已辨識收據{{ receipt.draft.merchant ? `：${receipt.draft.merchant}` : '' }}
+              <span v-if="receipt.draft.invoiceNo" class="muted"> · {{ receipt.draft.invoiceNo }}</span>
+              <span v-if="receipt.draft.items.length" class="muted"> · {{ receipt.draft.items.length }} 項</span>
+            </p>
+            <button type="button" class="receipt-btn" :disabled="working" @click="receipt = null">移除</button>
+          </template>
+          <template v-else>
+            <button type="button" class="receipt-btn" :disabled="working" @click="cameraInput.click()">拍照</button>
+            <button type="button" class="receipt-btn" :disabled="working" @click="albumInput.click()">相簿</button>
+          </template>
+          <input ref="cameraInput" type="file" accept="image/*" capture="environment" hidden @change="onPickImage" />
+          <input ref="albumInput" type="file" accept="image/*" hidden @change="onPickImage" />
+        </div>
+        <div v-if="savedReceipt" class="receipt-detail">
+          <p v-if="savedReceipt.merchant">店名：{{ savedReceipt.merchant }}</p>
+          <p v-if="savedReceipt.purchasedAt">消費時間：{{ savedReceipt.purchasedAt }}</p>
+          <p v-if="savedReceipt.invoiceNo">發票號碼：{{ savedReceipt.invoiceNo }}</p>
+          <ul v-if="savedReceipt.items.length">
+            <li v-for="(it, i) in savedReceipt.items" :key="i">
+              <span class="it-name">{{ it.name }}<template v-if="it.qty > 1"> ×{{ it.qty }}</template></span>
+              <span v-if="it.amount != null" class="num">${{ fmtMoney(it.amount) }}</span>
+            </li>
+          </ul>
+        </div>
         <button type="button" class="ai-toggle" role="switch" :aria-checked="aiOn" :class="{ on: aiOn }" @click="setAi(!aiOn)">
           <AiStar :size="18" />
           <span class="ai-text">AI 自動分類</span>
@@ -303,6 +421,18 @@ h2 { position: absolute; inset: 0; margin: 0; font-size: 16px; font-weight: 500;
 }
 .cats button.on { opacity: 1; color: var(--ink); font-weight: 500; background: var(--page); }
 .cats.disabled button { opacity: .3; }
+
+.receipt-bar { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.receipt-status { flex: 1; min-width: 0; margin: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.muted { color: var(--muted); }
+.receipt-btn { flex: 1; height: 36px; border-radius: 10px; background: var(--page); font-size: 14px; color: var(--ink); }
+.receipt-status + .receipt-btn { flex: none; padding: 0 14px; color: var(--muted); }
+.receipt-btn:disabled { opacity: .5; }
+.receipt-detail { background: var(--page); border-radius: 10px; padding: 8px 12px; font-size: 13px; color: var(--muted); }
+.receipt-detail p { margin: 2px 0; }
+.receipt-detail ul { list-style: none; margin: 6px 0 0; padding: 6px 0 0; border-top: 1px solid var(--hair); }
+.receipt-detail li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+.it-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .ai-toggle {
   display: flex;

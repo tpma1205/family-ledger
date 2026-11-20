@@ -1,12 +1,16 @@
 // 薄薄一層 Supabase CRUD。記錄者由資料庫預設 auth.uid() 填入，前端不送。
 import { supabase } from './supabase.js'
+import { normalizeExtraction } from './expenseDraft.js'
 
 const FRIENDLY = '無法連線，請稍後再試'
+export const DUPLICATE_INVOICE = '這張發票已記過'
 const PAGE = 1000 // Supabase 單次回應上限，超過要分頁
 
 function unwrap({ data, error }) {
   if (error) {
     console.error(error)
+    // 發票號碼唯一索引是重複發票的最後防線
+    if (error.code === '23505' && /invoice/i.test(`${error.message} ${error.details}`)) throw new Error(DUPLICATE_INVOICE)
     throw new Error(FRIENDLY)
   }
   return data
@@ -65,6 +69,32 @@ export async function classifyNote(text) {
     if (error) throw error
     if (!data || !CATEGORY_KEYS.includes(data.category)) throw new Error('invalid response')
     return { category: data.category, model: typeof data.model === 'string' ? data.model : null }
+  } catch (e) {
+    console.error(e)
+    throw new AiError(controller.signal.aborted ? 'timeout' : 'failed')
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export const EXTRACT_TIMEOUT_MS = 20000
+
+// 送收據圖片（base64，不含 data: 前綴）辨識。
+// 成功回 { ok: true, draft, model, raw }；金額無效回 { ok: false, reason: 'amount' }；
+// 網路、逾時、未部署、upstream 等一律丟 AiError。
+export async function extractReceipt(imageBase64, mediaType = 'image/jpeg') {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), EXTRACT_TIMEOUT_MS)
+  try {
+    const { data, error } = await supabase.functions.invoke('ai', {
+      body: { action: 'extract', image: imageBase64, mediaType },
+      signal: controller.signal,
+    })
+    if (error) throw error
+    if (!data || typeof data.draft !== 'object' || data.draft === null) throw new Error('invalid response')
+    const result = normalizeExtraction(data.draft)
+    if (!result.ok) return result
+    return { ok: true, draft: result.draft, model: typeof data.model === 'string' ? data.model : null, raw: data.raw ?? null }
   } catch (e) {
     console.error(e)
     throw new AiError(controller.signal.aborted ? 'timeout' : 'failed')
