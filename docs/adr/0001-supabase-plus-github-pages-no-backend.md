@@ -14,3 +14,7 @@
 - Supabase anon key 會出現在前端程式碼中，這是設計上允許的；安全邊界靠 RLS，不靠隱藏 key。
 - 隱私靠 RLS 達成：`members` 表列出兩位成員的 auth id，policy 只放行這兩個 id。關閉 Sign Ups 只是多一層保險，不是安全邊界。
 - Supabase 專案：`family-ledger`（ref `serggavvusovsjufdrhb`，區域 ap-northeast-1 Tokyo），與另一個專案 `poyang-schedule` 完全獨立。
+
+## 補充（2026-11-20）
+
+「不寫任何伺服器程式」的範圍已由 ADR-0004 修正：除 Supabase Edge Function 外，不寫任何伺服器程式。Edge Function 只用於代為呼叫外部 AI 服務，不承擔業務邏輯。
