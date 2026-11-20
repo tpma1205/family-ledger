@@ -1,6 +1,6 @@
 # 10 — AI Edge Function（分類與收據辨識）
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Blocked by:** 無（部署需要使用者先在 Supabase 設定 secrets，見下方）
 

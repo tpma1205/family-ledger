@@ -47,4 +47,4 @@ push 到 `main` → GitHub Actions 跑測試、build、部署到 GitHub Pages（
 - `CONTEXT.md` — 術語表。寫程式與 UI 文案都用這裡的詞（例如用「消費」不用「支出」）。
 - `docs/spec.md` — 完整規格與範圍外清單。
 - `docs/adr/` — 五個架構決策：為何不自架後端、為何存款與消費分表、為何日期只到日、為何 AI 呼叫走 Edge Function（0001 的例外）、為何新增 `source` 與 `category_source` 並不存收據照片。
-- `.scratch/family-ledger/issues/` — 開發用的票，01–05 已完成。
+- `.scratch/family-ledger/issues/` — 開發用的票，01–05、07–12 已完成。

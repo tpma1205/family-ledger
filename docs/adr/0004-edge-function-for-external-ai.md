@@ -20,5 +20,7 @@ Edge Function 必須驗證呼叫者是成員（帶使用者 JWT，並檢查 `mem
   - Supabase 免費方案每月 500,000 次呼叫內免費。
   - Claude API 需另開 Anthropic Console 帳號並儲值，依用量計費，與 Claude 訂閱無關。兩人每月收據數十張時，粗估每月低於 US$1（未實測）。
   - Jev 約 US$0.04／百萬輸入 token，輸出免費（聚合網站報價，TypeSafe 無官方定價頁）。
-- Jev 目前為早期存取，需候補名單。取得存取權前，AI 分類無法上線；收據辨識與 AI 分類是獨立的兩條路徑，可分開上線。
+- Jev 直接呼叫 TypeSafe API（`jev-latest`，實測為 jev-1.14.0），註冊並儲值後即可使用，不需候補。收據辨識與 AI 分類是獨立的兩條路徑，任一邊失敗都不影響手動記帳。
+- 實測（2026-11-20）：Jev 對 10 句常見內容全部分對，約 0.2–0.6 秒；Claude Haiku 5.5 辨識收據約 2.5 秒。真實收據以兩張測試，欄位準確度仍需日後觀察。
+- Edge Function 以 `verify_jwt = false` 部署，改由函式自己用呼叫者的 JWT 查 `members` 確認身分（未帶或偽造憑證回 401），原因是平台預先驗證可能擋掉瀏覽器預檢請求。
 - 日後若做載具同步（見 spec「未來可能擴充」），排程同樣由 Edge Function 與 pg_cron 承擔。若財政部 API 要求固定 IP，Edge Function 無法滿足，屆時需重新評估。

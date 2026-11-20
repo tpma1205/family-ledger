@@ -1,6 +1,6 @@
 # 09 — expenses 新增紀錄方式與收據欄位（migration）
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Blocked by:** 無
 

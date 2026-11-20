@@ -1,6 +1,6 @@
 # 11 — 表單 AI 開關與 AI 分類
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Blocked by:** 08 — 消費草稿純函式模組、09 — expenses migration（介面契約見 10，不必等它部署完成）
 

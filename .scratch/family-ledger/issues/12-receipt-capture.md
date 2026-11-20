@@ -1,6 +1,6 @@
 # 12 — 收據拍照、相簿與預覽
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Blocked by:** 11 — 表單 AI 開關與 AI 分類
 

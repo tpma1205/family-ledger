@@ -1,6 +1,6 @@
 # 08 — 消費草稿純函式模組
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Blocked by:** 無
 
