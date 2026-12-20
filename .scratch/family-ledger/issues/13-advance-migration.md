@@ -1,6 +1,6 @@
 # 13 — expenses 新增代墊欄位（migration）
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Blocked by:** 無
 
