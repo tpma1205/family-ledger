@@ -2,7 +2,14 @@
 import { ref, computed } from 'vue'
 import { CATEGORIES } from '../lib/categories.js'
 import { pressKey, isValidAmount } from '../lib/amountInput.js'
-import { decideSave, categorySourceOnEdit, findDuplicateInvoice, toExpensePayload } from '../lib/expenseDraft.js'
+import {
+  advanceFields,
+  categorySourceOnEdit,
+  decideSave,
+  findDuplicateInvoice,
+  needsReimbursedWarning,
+  toExpensePayload,
+} from '../lib/expenseDraft.js'
 import { classifyNote, extractReceipt, DUPLICATE_INVOICE } from '../lib/api.js'
 import { fileToJpegBase64 } from '../lib/receiptImage.js'
 import { fmtMoney } from '../lib/money.js'
@@ -33,6 +40,8 @@ const props = defineProps({
   defaultDate: String,
   busy: Boolean,
   expenses: { type: Array, default: () => [] }, // 檢查重複發票用
+  members: { type: Array, default: () => [] }, // 付款選項用，[{ id, display_name }]
+  myId: String,
 })
 const emit = defineEmits(['save', 'delete', 'close'])
 
@@ -41,6 +50,20 @@ const kind = ref(props.record?.kind ?? 'expense')
 const amount = ref(props.record ? String(props.record.amount) : '')
 const date = ref(props.record?.date ?? props.defaultDate)
 const note = ref(props.record?.note ?? '')
+
+// 付款選項：值是代墊人的 id，null 為共同錢包；新增時一律預設共同錢包。
+// 成員資料還沒載入時沒有 id 可用，該選項先停用
+const REIMBURSED_WARNING = '這筆已拿回，請確認錢包現金是否需要補差額'
+const advancedBy = ref(props.record?.advanced_by ?? null)
+const payOptions = computed(() => [
+  { key: 'wallet', label: '共同錢包', value: null },
+  { key: 'me', label: '我代墊', value: props.myId },
+  { key: 'other', label: '對方代墊', value: props.myId && props.members.find((m) => m.id !== props.myId)?.id },
+])
+
+// 編輯已拿回的代墊：可改回未拿回，按 ✓ 才寫入；換了付款選項就沒有拿回狀態可顯示
+const reimbursed = ref(!!props.record?.reimbursed_on)
+const showReimbursed = computed(() => !!props.record?.reimbursed_on && advancedBy.value === props.record.advanced_by)
 
 // 編輯時 AI 預設關閉並顯示目前分類；新增時依本機記憶。AI 開啟時 category 為 null（不選取）
 const aiOn = ref(isEdit ? false : loadAiPref())
@@ -168,6 +191,10 @@ async function submit() {
   if (!valid.value || working.value) return
   let fields = { amount: Number(amount.value), date: date.value }
   if (kind.value === 'expense') {
+    // 提醒要在呼叫 AI 之前；代墊欄位也在此時取值，與提醒依據的內容一致
+    const change = { amount: fields.amount, advancedBy: advancedBy.value }
+    if (needsReimbursedWarning(props.record, change) && !window.confirm(REIMBURSED_WARNING)) return
+    const advance = advanceFields({ advancedBy: advancedBy.value, reimbursed: reimbursed.value, record: props.record })
     if (receipt.value && findDuplicateInvoice(props.expenses, receipt.value.draft.invoiceNo)) {
       window.alert(DUPLICATE_INVOICE)
       return
@@ -218,12 +245,15 @@ async function submit() {
         raw,
       })
     }
+    // 手動、編輯與收據三條路徑共用；存款沒有這兩欄，不能送
+    Object.assign(fields, advance)
   }
   emit('save', { kind: kind.value, id: props.record?.id, fields })
 }
 
 function del() {
-  if (!window.confirm('確定刪除這筆紀錄？')) return
+  const question = '確定刪除這筆紀錄？'
+  if (!window.confirm(props.record.reimbursed_on ? `${REIMBURSED_WARNING}\n\n${question}` : question)) return
   emit('delete', { kind: kind.value, id: props.record.id })
 }
 </script>
@@ -255,6 +285,27 @@ function del() {
       </label>
 
       <template v-if="kind === 'expense'">
+        <div class="field">
+          <span>付款</span>
+          <div class="kind pay" role="radiogroup" aria-label="付款">
+            <button
+              v-for="o in payOptions"
+              :key="o.key"
+              type="button"
+              role="radio"
+              :aria-checked="advancedBy === o.value"
+              :class="{ on: advancedBy === o.value }"
+              :disabled="working || o.value === undefined"
+              @click="advancedBy = o.value"
+            >{{ o.label }}</button>
+          </div>
+        </div>
+        <div v-if="showReimbursed" class="reimbursed">
+          <p role="status">{{ reimbursed ? '已拿回' : '未拿回' }}</p>
+          <button type="button" :disabled="working" @click="reimbursed = !reimbursed">
+            {{ reimbursed ? '改回未拿回' : '改回已拿回' }}
+          </button>
+        </div>
         <div v-if="!isEdit" class="receipt-bar">
           <p v-if="extracting" class="receipt-status" role="status">辨識中…</p>
           <template v-else-if="receipt">
@@ -360,7 +411,8 @@ function del() {
   padding: 14px 18px calc(10px + env(safe-area-inset-bottom));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  /* 375×812 要同時放得下付款列與數字鍵盤，間距不宜再加大 */
+  gap: 8px;
   animation: rise .22s ease-out;
 }
 @keyframes rise { from { transform: translateY(40px); opacity: 0; } }
@@ -376,6 +428,15 @@ h2 { position: absolute; inset: 0; margin: 0; font-size: 16px; font-weight: 500;
 .kind { flex: 1; display: flex; background: var(--page); border-radius: 12px; padding: 4px; }
 .kind button { flex: 1; height: 34px; border-radius: 9px; font-size: 15px; color: var(--muted); }
 .kind button.on { background: var(--card); color: var(--ink); font-weight: 500; }
+
+.kind.pay button { height: 32px; font-size: 14px; }
+.kind.pay button:disabled { opacity: .5; }
+
+/* 左側對齊付款按鈕：標籤 36px + 間距 12px */
+.reimbursed { display: flex; align-items: center; justify-content: space-between; padding-left: 48px; font-size: 14px; }
+.reimbursed p { margin: 0; color: var(--muted); }
+.reimbursed button { height: 32px; padding: 0 12px; border-radius: 10px; background: var(--page); color: var(--ink); }
+.reimbursed button:disabled { opacity: .5; }
 
 .amount-field {
   display: flex;

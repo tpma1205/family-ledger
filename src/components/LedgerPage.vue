@@ -10,8 +10,8 @@ import MonthCalendar from './MonthCalendar.vue'
 import RecordList from './RecordList.vue'
 import RecordSheet from './RecordSheet.vue'
 
-const { deposits, expenses, walletBalance, loading, loaded, loadFailed, refresh, create, update, remove } = useLedger()
-const { signOut } = useAuth()
+const { deposits, expenses, members, walletBalance, loading, loaded, loadFailed, refresh, create, update, remove } = useLedger()
+const { session, signOut } = useAuth()
 const today = useToday()
 
 const selectedDay = ref(today.value)
@@ -103,6 +103,8 @@ async function onDelete({ kind, id }) {
     :default-date="selectedDay"
     :busy="saving"
     :expenses="expenses"
+    :members="members"
+    :my-id="session?.user.id"
     @save="onSave"
     @delete="onDelete"
     @close="closeSheet"

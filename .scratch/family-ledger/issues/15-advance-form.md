@@ -1,6 +1,6 @@
 # 15 — 表單的付款選項
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Blocked by:** 13、14
 
