@@ -1,6 +1,6 @@
 # 16 — 待拿回提示、清單與標籤
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Blocked by:** 13、14
 

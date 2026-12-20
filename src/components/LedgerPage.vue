@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useLedger } from '../composables/useLedger.js'
 import { useAuth } from '../composables/useAuth.js'
 import { useToday, followToday } from '../composables/useToday.js'
@@ -9,8 +9,12 @@ import { fmtMoney } from '../lib/money.js'
 import MonthCalendar from './MonthCalendar.vue'
 import RecordList from './RecordList.vue'
 import RecordSheet from './RecordSheet.vue'
+import AdvanceSheet from './AdvanceSheet.vue'
 
-const { deposits, expenses, members, walletBalance, loading, loaded, loadFailed, refresh, create, update, remove } = useLedger()
+const {
+  deposits, expenses, members, walletBalance, walletCash, pending,
+  loading, loaded, loadFailed, refresh, create, update, remove, markReimbursed,
+} = useLedger()
 const { session, signOut } = useAuth()
 const today = useToday()
 
@@ -63,6 +67,13 @@ async function onSave({ kind, id, fields }) {
 async function onDelete({ kind, id }) {
   if (await guarded(() => remove(kind, id))) closeSheet()
 }
+
+// 待拿回清單：全部拿回（或重撈後已沒有未拿回的代墊）就關閉
+const advancesOpen = ref(false)
+const onReimburse = (ids) => guarded(() => markReimbursed(ids, today.value))
+watch(() => pending.value.count, (count) => {
+  if (!count) advancesOpen.value = false
+})
 </script>
 
 <template>
@@ -79,6 +90,12 @@ async function onDelete({ kind, id }) {
         <button class="retry" @click="refresh">重試</button>
       </span>
       <span v-else class="amount pending" aria-label="讀取中">—</span>
+    </div>
+    <div v-if="loaded && pending.count" class="advances">
+      <span class="num">錢包應有現金 ${{ fmtMoney(walletCash) }}</span>
+      <button class="pending-link num" aria-haspopup="dialog" @click="advancesOpen = true">
+        待拿回 {{ pending.count }} 筆・${{ fmtMoney(pending.total) }}<span aria-hidden="true"> ›</span>
+      </button>
     </div>
   </header>
 
@@ -109,6 +126,16 @@ async function onDelete({ kind, id }) {
     @delete="onDelete"
     @close="closeSheet"
   />
+
+  <AdvanceSheet
+    v-if="advancesOpen"
+    :pending="pending"
+    :members="members"
+    :my-id="session?.user.id"
+    :busy="saving"
+    @reimburse="onReimburse"
+    @close="advancesOpen = false"
+  />
 </template>
 
 <style scoped>
@@ -130,6 +157,10 @@ async function onDelete({ kind, id }) {
 .amount.pending { opacity: .4; }
 .amount.failed { display: flex; align-items: center; gap: 12px; font-size: 20px; line-height: 46px; }
 .retry { font-size: 13px; border: 1px solid currentColor; border-radius: 999px; padding: 4px 12px; }
+
+.advances { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-top: 8px; font-size: 13px; }
+.pending-link { font-size: 13px; font-weight: 500; background: rgba(255, 255, 255, .45); border-radius: 999px; padding: 7px 12px; }
+.pending-link:active { background: rgba(255, 255, 255, .65); }
 
 .calendar-card {
   margin: 12px 12px 0;

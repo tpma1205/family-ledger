@@ -35,6 +35,13 @@ const label = (r) => (r.kind === 'deposit' ? '存入共同錢包' : r.note || ca
             </span>
             <span v-if="r.kind === 'expense' && r.note" class="cat">{{ categoryOf(r.category).label }}</span>
           </span>
+          <span
+            v-if="r.advanced_by"
+            class="advance"
+            :class="{ settled: r.reimbursed_on }"
+            role="img"
+            :aria-label="r.reimbursed_on ? '代墊，已拿回' : '代墊，未拿回'"
+          >代墊</span>
           <span class="amount num" :class="r.kind">{{ r.kind === 'deposit' ? '+' : '' }}${{ fmtMoney(r.amount) }}</span>
         </button>
       </li>
@@ -53,5 +60,7 @@ li + li { border-top: 1px solid var(--hair); }
 .name { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cat { font-size: 12px; color: var(--muted); }
 .amount { font-size: 16px; font-weight: 500; }
+.advance { flex: none; font-size: 11px; font-weight: 500; line-height: 1; padding: 4px 7px; border-radius: 999px; background: #c2432f; color: #fff; }
+.advance.settled { background: var(--hair); color: var(--muted); }
 .empty { margin: 0; padding: 22px 16px; background: var(--card); border-radius: var(--radius); color: var(--muted); font-size: 14px; text-align: center; }
 </style>
