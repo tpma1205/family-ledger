@@ -139,7 +139,7 @@ describe('組成存檔欄位', () => {
       amount: 120, category: 'food', categorySource: 'manual', date: '2026-09-19', note: '午餐',
     })).toEqual({
       amount: 120, date: '2026-09-19', category: 'food', category_source: 'manual',
-      note: '午餐', source: 'manual', advanced_by: null,
+      note: '午餐', source: 'manual',
     })
   })
 
@@ -162,20 +162,13 @@ describe('組成存檔欄位', () => {
       raw: { merchant: '全家' },
     })).toEqual({
       amount: 245, date: '2026-09-20', category: 'food', category_source: 'ai', ai_model: 'jev-1',
-      note: '全家', source: 'receipt', advanced_by: null,
+      note: '全家', source: 'receipt',
       purchased_at: '2026-09-19T12:34:00+08:00', merchant: '全家',
       invoice_no: 'AB12345678', seller_tax_id: '12345678', subtotal: 233, tax: 12,
       payment_method: '現金',
       items: [{ name: '御飯糰', qty: 2, unit_price: 35, amount: 70 }],
       raw_extract: { merchant: '全家' },
     })
-  })
-
-  it('手動與收據消費都能帶上代墊人', () => {
-    const options = { amount: 120, category: 'food', date: '2026-09-19', note: '午餐', advancedBy: 'amy' }
-    expect(toExpensePayload(null, options)).toMatchObject({ source: 'manual', advanced_by: 'amy' })
-    const { draft } = normalizeExtraction({ amount: 245 })
-    expect(toExpensePayload(draft, options)).toMatchObject({ source: 'receipt', advanced_by: 'amy' })
   })
 
   it('預覽中成員改過金額時以 options.amount 為準；內容空白存成 null', () => {
@@ -209,8 +202,10 @@ describe('代墊欄位', () => {
     expect(advanceFields({ advancedBy: 'amy', reimbursed: false, record: null })).toEqual({ advanced_by: 'amy', reimbursed_on: null })
   })
 
-  it('代墊人沒變且仍為已拿回時保留原拿回日期', () => {
-    expect(advanceFields({ advancedBy: 'amy', reimbursed: true, record: done })).toEqual(done)
+  it('編輯時付款選項與拿回狀態都沒變，就不輸出任何欄位', () => {
+    expect(advanceFields({ advancedBy: 'amy', reimbursed: true, record: done })).toEqual({})
+    expect(advanceFields({ advancedBy: 'amy', reimbursed: false, record: pending })).toEqual({})
+    expect(advanceFields({ advancedBy: null, reimbursed: false, record: { advanced_by: null, reimbursed_on: null } })).toEqual({})
   })
 
   it('改回未拿回時清除拿回日期', () => {
@@ -225,8 +220,7 @@ describe('代墊欄位', () => {
     expect(advanceFields({ advancedBy: null, reimbursed: true, record: done })).toEqual({ advanced_by: null, reimbursed_on: null })
   })
 
-  it('原本未拿回或由共同錢包付款時，拿回日期維持 null', () => {
-    expect(advanceFields({ advancedBy: 'amy', reimbursed: true, record: pending })).toEqual(pending)
+  it('由共同錢包改為代墊時，拿回日期為 null', () => {
     expect(advanceFields({ advancedBy: 'amy', reimbursed: false, record: { advanced_by: null, reimbursed_on: null } })).toEqual(pending)
   })
 })

@@ -1,6 +1,7 @@
 import { ref, computed } from 'vue'
 import * as api from '../lib/api.js'
 import { balance, expectedCash, pendingAdvances } from '../lib/ledger.js'
+import { useToast } from './useToast.js'
 
 const deposits = ref([])
 const expenses = ref([])
@@ -60,6 +61,17 @@ async function mutate(action) {
   }
 }
 
+// 更新筆數比要求的少，表示另一位成員已先動過（例如已拿走現金），重撈後提醒成員
+async function markReimbursed(ids, date) {
+  let missed = 0
+  const ok = await mutate(async () => {
+    const updated = await api.markReimbursed(ids, date)
+    missed = ids.length - updated.length
+  })
+  if (ok && missed > 0) useToast().show(`有 ${missed} 筆已由對方更新，請確認後再拿錢`, 5000)
+  return ok
+}
+
 export function useLedger() {
   return {
     deposits,
@@ -77,6 +89,6 @@ export function useLedger() {
     create: (kind, fields) => mutate(() => api.createRecord(kind, fields)),
     update: (kind, id, fields) => mutate(() => api.updateRecord(kind, id, fields)),
     remove: (kind, id) => mutate(() => api.deleteRecord(kind, id)),
-    markReimbursed: (ids, date) => mutate(() => api.markReimbursed(ids, date)),
+    markReimbursed,
   }
 }

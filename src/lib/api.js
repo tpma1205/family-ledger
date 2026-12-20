@@ -49,7 +49,8 @@ export async function deleteRecord(kind, id) {
   return supabase.from(table(kind)).delete().eq('id', id).then(unwrap)
 }
 
-// 把多筆代墊一次標記為已拿回；已拿回的或不是代墊的不動，避免蓋掉原拿回日期
+// 把多筆代墊一次標記為已拿回；已拿回的或不是代墊的不動，避免蓋掉原拿回日期。
+// 回傳實際更新的列，筆數可能少於 ids（另一位成員已先更新）
 export async function markReimbursed(ids, date) {
   return supabase
     .from('expenses')
@@ -57,6 +58,7 @@ export async function markReimbursed(ids, date) {
     .in('id', ids)
     .not('advanced_by', 'is', null)
     .is('reimbursed_on', null)
+    .select('id')
     .then(unwrap)
 }
 

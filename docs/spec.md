@@ -149,12 +149,14 @@
 - `daySummaries(deposits, expenses, yearMonth)` → 該月每天的 `{expenseTotal, depositTotal}`，供日曆格子使用
 - `recordsOn(deposits, expenses, date)` → 該日紀錄，依 `created_at` 排序
 - `periodStats(expenses, {granularity: 'day'|'month'|'year', anchor})` → `{total, byCategory: [{category, count, amount, ratio}] 降序, trend: [{label, amount}] | null}`；`day` 時 `trend` 為 `null`
+- `pendingAdvances(expenses)` → `{count, total, groups: [{memberId, total, records}]}`，只含未拿回的代墊，依代墊人分組，組內依日期、再依記錄先後
+- `expectedCash(deposits, expenses)` → 整數，錢包應有現金
 
 統計區間的邊界以 date-fns 的 `startOf* / endOf*` 定義，全部以字串日期比較，不涉時區。
 
 ### 資料存取層
 
-- 一個薄薄的 `api` 模組包住 Supabase：`listAll()`（撈全部存款與消費；Supabase 單次上限 1000 列，內部以 range 分頁直到撈完）、`createDeposit / updateDeposit / deleteDeposit`、`createExpense / updateExpense / deleteExpense`。
+- 一個薄薄的 `api` 模組包住 Supabase：`listAll()`（撈全部存款、消費與成員 `members`；Supabase 單次上限 1000 列，內部以 range 分頁直到撈完）、`createDeposit / updateDeposit / deleteDeposit`、`createExpense / updateExpense / deleteExpense`、`markReimbursed(ids, date)`（一次標記多筆未拿回的代墊為已拿回，回傳實際更新的列）。
 - 每次寫入成功後重新 `listAll()`，不做樂觀更新或即時訂閱（v1 不需要）。
 - 網路或權限錯誤統一轉成使用者可讀的提示（「無法連線，請稍後再試」）。
 
@@ -190,6 +192,8 @@
 - **待拿回清單**：底部滑出 sheet，依代墊人分組並顯示各自合計，組內依日期、再依記錄先後由早到晚。可勾選多筆（預設全不勾選），按鈕顯示已勾選的合計，按下後一次標記為已拿回，拿回日期為當天。兩位成員都能看到並操作雙方的代墊。
 - **拿回**：一筆只有未拿回與已拿回，一次全額。編輯已拿回的代墊時，表單顯示「已拿回」並可改回「未拿回」。
 - **改付款選項**：改為共同錢包時清除代墊人與拿回日期；改成另一位代墊人時，拿回日期清除，視為新代墊人尚未拿回。
+- **同時修改**：編輯消費時，只有成員改了付款選項或拿回狀態才寫入代墊人與拿回日期；沒改的部分跟著帳上最新內容顯示，提醒也以最新內容判斷。
+- **已由對方更新**：標記已拿回時，若實際更新的筆數少於勾選的筆數，重撈後提示「有 N 筆已由對方更新，請確認後再拿錢」。
 - **提醒**：已拿回的代墊在改金額、改付款選項或刪除前，先以 `window.confirm` 提醒「這筆已拿回，請確認錢包現金是否需要補差額」；取消則不寫入。只改日期、內容、分類，或改回未拿回時不提醒。
 - **標籤**：記帳頁的當日紀錄清單中，未拿回的代墊顯示醒目的「代墊」標籤，已拿回的為灰色。月曆格、分析頁與分類消費清單不變。
 

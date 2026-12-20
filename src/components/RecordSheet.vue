@@ -39,7 +39,7 @@ const props = defineProps({
   record: Object, // edit 時帶入，含 kind
   defaultDate: String,
   busy: Boolean,
-  expenses: { type: Array, default: () => [] }, // 檢查重複發票用
+  expenses: { type: Array, default: () => [] }, // 檢查重複發票、取得編輯中消費的最新內容
   members: { type: Array, default: () => [] }, // 付款選項用，[{ id, display_name }]
   myId: String,
 })
@@ -54,7 +54,16 @@ const note = ref(props.record?.note ?? '')
 // 付款選項：值是代墊人的 id，null 為共同錢包；新增時一律預設共同錢包。
 // 成員資料還沒載入時沒有 id 可用，該選項先停用
 const REIMBURSED_WARNING = '這筆已拿回，請確認錢包現金是否需要補差額'
-const advancedBy = ref(props.record?.advanced_by ?? null)
+// 編輯中的消費以帳上最新內容為準（開著表單時可能背景重撈）；已被刪除就沿用打開時的內容
+const liveRecord = computed(() =>
+  (props.record?.kind === 'expense' && props.expenses.find((e) => e.id === props.record.id)) || props.record,
+)
+// undefined 表示成員沒改付款選項，跟著最新內容走；改過就保留成員的選擇
+const pickedPayer = ref(undefined)
+const advancedBy = computed(() => (pickedPayer.value === undefined ? (liveRecord.value?.advanced_by ?? null) : pickedPayer.value))
+function pickPayer(value) {
+  pickedPayer.value = value === (liveRecord.value?.advanced_by ?? null) ? undefined : value
+}
 const payOptions = computed(() => [
   { key: 'wallet', label: '共同錢包', value: null },
   { key: 'me', label: '我代墊', value: props.myId },
@@ -62,8 +71,9 @@ const payOptions = computed(() => [
 ])
 
 // 編輯已拿回的代墊：可改回未拿回，按 ✓ 才寫入；換了付款選項就沒有拿回狀態可顯示
-const reimbursed = ref(!!props.record?.reimbursed_on)
-const showReimbursed = computed(() => !!props.record?.reimbursed_on && advancedBy.value === props.record.advanced_by)
+const undoReimbursed = ref(false)
+const reimbursed = computed(() => !!liveRecord.value?.reimbursed_on && !undoReimbursed.value)
+const showReimbursed = computed(() => !!liveRecord.value?.reimbursed_on && advancedBy.value === liveRecord.value.advanced_by)
 
 // 編輯時 AI 預設關閉並顯示目前分類；新增時依本機記憶。AI 開啟時 category 為 null（不選取）
 const aiOn = ref(isEdit ? false : loadAiPref())
@@ -191,10 +201,14 @@ async function submit() {
   if (!valid.value || working.value) return
   let fields = { amount: Number(amount.value), date: date.value }
   if (kind.value === 'expense') {
-    // 提醒要在呼叫 AI 之前；代墊欄位也在此時取值，與提醒依據的內容一致
-    const change = { amount: fields.amount, advancedBy: advancedBy.value }
-    if (needsReimbursedWarning(props.record, change) && !window.confirm(REIMBURSED_WARNING)) return
-    const advance = advanceFields({ advancedBy: advancedBy.value, reimbursed: reimbursed.value, record: props.record })
+    // 提醒要在呼叫 AI 之前；等 AI 時可能重撈，送出前再檢查一次，已確認過就不重複問
+    const { amount: newAmount } = fields
+    let confirmed = false
+    const confirmChange = () => {
+      if (confirmed || !needsReimbursedWarning(liveRecord.value, { amount: newAmount, advancedBy: advancedBy.value })) return true
+      return (confirmed = window.confirm(REIMBURSED_WARNING))
+    }
+    if (!confirmChange()) return
     if (receipt.value && findDuplicateInvoice(props.expenses, receipt.value.draft.invoiceNo)) {
       window.alert(DUPLICATE_INVOICE)
       return
@@ -245,15 +259,16 @@ async function submit() {
         raw,
       })
     }
+    if (!confirmChange()) return
     // 手動、編輯與收據三條路徑共用；存款沒有這兩欄，不能送
-    Object.assign(fields, advance)
+    Object.assign(fields, advanceFields({ advancedBy: advancedBy.value, reimbursed: reimbursed.value, record: liveRecord.value }))
   }
   emit('save', { kind: kind.value, id: props.record?.id, fields })
 }
 
 function del() {
   const question = '確定刪除這筆紀錄？'
-  if (!window.confirm(props.record.reimbursed_on ? `${REIMBURSED_WARNING}\n\n${question}` : question)) return
+  if (!window.confirm(liveRecord.value.reimbursed_on ? `${REIMBURSED_WARNING}\n\n${question}` : question)) return
   emit('delete', { kind: kind.value, id: props.record.id })
 }
 </script>
@@ -296,13 +311,13 @@ function del() {
               :aria-checked="advancedBy === o.value"
               :class="{ on: advancedBy === o.value }"
               :disabled="working || o.value === undefined"
-              @click="advancedBy = o.value"
+              @click="pickPayer(o.value)"
             >{{ o.label }}</button>
           </div>
         </div>
         <div v-if="showReimbursed" class="reimbursed">
           <p role="status">{{ reimbursed ? '已拿回' : '未拿回' }}</p>
-          <button type="button" :disabled="working" @click="reimbursed = !reimbursed">
+          <button type="button" :disabled="working" @click="undoReimbursed = !undoReimbursed">
             {{ reimbursed ? '改回未拿回' : '改回已拿回' }}
           </button>
         </div>

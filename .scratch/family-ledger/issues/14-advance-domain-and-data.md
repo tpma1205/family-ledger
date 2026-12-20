@@ -12,10 +12,10 @@
   - `pendingAdvances(expenses)` → `{ count, total, groups: [{ memberId, total, records }] }`，只含未拿回的代墊；組內依 `date`、再依 `created_at` 排序；組的順序固定，不受輸入順序影響。
   - `expectedCash(deposits, expenses)` → 整數。
 - `src/lib/expenseDraft.js`：
-  - `advanceFields({ advancedBy, reimbursed, record })` → `{ advanced_by, reimbursed_on }`。`record` 是編輯前的消費（新增時為空）。代墊人沒變且 `reimbursed` 為真時保留原拿回日期，其餘情況 `reimbursed_on` 為 `null`。
+  - `advanceFields({ advancedBy, reimbursed, record })` → `{ advanced_by, reimbursed_on }`。`record` 是目前的消費（新增時為空）。編輯時付款選項與拿回狀態都沒變就回傳 `{}`（不送這兩欄，原拿回日期因此保留），其餘情況 `reimbursed_on` 為 `null`。
   - `needsReimbursedWarning(record, { amount, advancedBy })` → 布林，規則見 spec「提醒」。
-  - `toExpensePayload` 能帶上 `advanced_by`（手動與收據皆可）；未提供時為 `null`。
-- `src/lib/api.js`：`listAll()` 一併回傳 `members`（`id`、`display_name`）；新增 `markReimbursed(ids, date)`，以單一 update 寫入，且只更新尚未拿回的代墊。
+  - `toExpensePayload` 不含代墊欄位；手動與收據都由 `advanceFields` 單獨提供。
+- `src/lib/api.js`：`listAll()` 一併回傳 `members`（`id`、`display_name`）；新增 `markReimbursed(ids, date)`，以單一 update 寫入，且只更新尚未拿回的代墊，回傳實際更新的列。
 - `src/composables/useLedger.js`：提供 `members`、`pending`（pendingAdvances 的結果）、`walletCash`、`markReimbursed(ids, date)`；`reset` 要清掉 `members`。寫入後照慣例重撈。
 
 ## Testing Decisions
