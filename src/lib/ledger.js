@@ -3,9 +3,27 @@
 
 export const sum = (records) => records.reduce((total, r) => total + r.amount, 0)
 
+const byDateThenCreated = (a, b) => a.date.localeCompare(b.date) || a.created_at.localeCompare(b.created_at)
+
 // 餘額 = Σ存款 − Σ消費
 export function balance(deposits, expenses) {
   return sum(deposits) - sum(expenses)
+}
+
+// 未拿回的代墊，依代墊人分組；組依 memberId 排序，組內依日期、再依建立時間由早到晚
+export function pendingAdvances(expenses) {
+  const pending = expenses.filter((r) => r.advanced_by && !r.reimbursed_on).sort(byDateThenCreated)
+  const memberIds = [...new Set(pending.map((r) => r.advanced_by))].sort()
+  const groups = memberIds.map((memberId) => {
+    const records = pending.filter((r) => r.advanced_by === memberId)
+    return { memberId, total: sum(records), records }
+  })
+  return { count: pending.length, total: sum(pending), groups }
+}
+
+// 錢包應有現金 = 餘額 + 未拿回的代墊合計
+export function expectedCash(deposits, expenses) {
+  return balance(deposits, expenses) + pendingAdvances(expenses).total
 }
 
 // 某月（'YYYY-MM'）每天的消費小計與存款小計，只包含有紀錄的日期
@@ -57,7 +75,7 @@ export function periodStats(expenses, { granularity, anchor }) {
 export function categoryExpenses(expenses, { granularity, anchor, category }) {
   return inPeriod(expenses, { granularity, anchor })
     .filter((r) => r.category === category)
-    .sort((a, b) => a.date.localeCompare(b.date) || a.created_at.localeCompare(b.created_at))
+    .sort(byDateThenCreated)
 }
 
 // 月 → 每天一根；年 → 每月一根；日 → 無趨勢

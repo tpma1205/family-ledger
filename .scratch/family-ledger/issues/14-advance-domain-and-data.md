@@ -1,6 +1,6 @@
 # 14 — 代墊的純函式與資料層
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Blocked by:** 無（欄位契約見 13）
 

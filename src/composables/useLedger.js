@@ -1,9 +1,10 @@
 import { ref, computed } from 'vue'
 import * as api from '../lib/api.js'
-import { balance } from '../lib/ledger.js'
+import { balance, expectedCash, pendingAdvances } from '../lib/ledger.js'
 
 const deposits = ref([])
 const expenses = ref([])
+const members = ref([])
 const loading = ref(false)
 const error = ref('')
 // 「曾經成功載入過」：之後的背景重撈失敗時，畫面繼續顯示舊資料
@@ -22,6 +23,7 @@ async function refresh() {
     if (mine !== seq) return
     deposits.value = data.deposits
     expenses.value = data.expenses
+    members.value = data.members
     loaded.value = true
     loadFailed.value = false
   } catch (e) {
@@ -38,6 +40,7 @@ function reset() {
   seq++
   deposits.value = []
   expenses.value = []
+  members.value = []
   loading.value = false
   error.value = ''
   loaded.value = false
@@ -61,15 +64,19 @@ export function useLedger() {
   return {
     deposits,
     expenses,
+    members,
     loading,
     loaded,
     loadFailed,
     error,
     walletBalance: computed(() => balance(deposits.value, expenses.value)),
+    pending: computed(() => pendingAdvances(expenses.value)),
+    walletCash: computed(() => expectedCash(deposits.value, expenses.value)),
     refresh,
     reset,
     create: (kind, fields) => mutate(() => api.createRecord(kind, fields)),
     update: (kind, id, fields) => mutate(() => api.updateRecord(kind, id, fields)),
     remove: (kind, id) => mutate(() => api.deleteRecord(kind, id)),
+    markReimbursed: (ids, date) => mutate(() => api.markReimbursed(ids, date)),
   }
 }

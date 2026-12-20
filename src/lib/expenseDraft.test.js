@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { categorySourceOnEdit, decideSave, normalizeExtraction, findDuplicateInvoice, toExpensePayload } from './expenseDraft.js'
+import { advanceFields, categorySourceOnEdit, decideSave, normalizeExtraction, findDuplicateInvoice, needsReimbursedWarning, toExpensePayload } from './expenseDraft.js'
 
 describe('決定存檔動作', () => {
   it('AI 關閉時直接手動存檔，內容空白也可以', () => {
@@ -139,7 +139,7 @@ describe('組成存檔欄位', () => {
       amount: 120, category: 'food', categorySource: 'manual', date: '2026-09-19', note: '午餐',
     })).toEqual({
       amount: 120, date: '2026-09-19', category: 'food', category_source: 'manual',
-      note: '午餐', source: 'manual',
+      note: '午餐', source: 'manual', advanced_by: null,
     })
   })
 
@@ -162,13 +162,20 @@ describe('組成存檔欄位', () => {
       raw: { merchant: '全家' },
     })).toEqual({
       amount: 245, date: '2026-09-20', category: 'food', category_source: 'ai', ai_model: 'jev-1',
-      note: '全家', source: 'receipt',
+      note: '全家', source: 'receipt', advanced_by: null,
       purchased_at: '2026-09-19T12:34:00+08:00', merchant: '全家',
       invoice_no: 'AB12345678', seller_tax_id: '12345678', subtotal: 233, tax: 12,
       payment_method: '現金',
       items: [{ name: '御飯糰', qty: 2, unit_price: 35, amount: 70 }],
       raw_extract: { merchant: '全家' },
     })
+  })
+
+  it('手動與收據消費都能帶上代墊人', () => {
+    const options = { amount: 120, category: 'food', date: '2026-09-19', note: '午餐', advancedBy: 'amy' }
+    expect(toExpensePayload(null, options)).toMatchObject({ source: 'manual', advanced_by: 'amy' })
+    const { draft } = normalizeExtraction({ amount: 245 })
+    expect(toExpensePayload(draft, options)).toMatchObject({ source: 'receipt', advanced_by: 'amy' })
   })
 
   it('預覽中成員改過金額時以 options.amount 為準；內容空白存成 null', () => {
@@ -190,5 +197,61 @@ describe('編輯消費時的分類來源', () => {
 
   it('改了分類就變手動', () => {
     expect(categorySourceOnEdit({ originalCategory: 'food', originalSource: 'ai', category: 'home' })).toBe('manual')
+  })
+})
+
+describe('代墊欄位', () => {
+  const pending = { advanced_by: 'amy', reimbursed_on: null }
+  const done = { advanced_by: 'amy', reimbursed_on: '2026-09-20' }
+
+  it('新增時依付款選項填代墊人，拿回日期為 null', () => {
+    expect(advanceFields({ advancedBy: null, reimbursed: false })).toEqual({ advanced_by: null, reimbursed_on: null })
+    expect(advanceFields({ advancedBy: 'amy', reimbursed: false, record: null })).toEqual({ advanced_by: 'amy', reimbursed_on: null })
+  })
+
+  it('代墊人沒變且仍為已拿回時保留原拿回日期', () => {
+    expect(advanceFields({ advancedBy: 'amy', reimbursed: true, record: done })).toEqual(done)
+  })
+
+  it('改回未拿回時清除拿回日期', () => {
+    expect(advanceFields({ advancedBy: 'amy', reimbursed: false, record: done })).toEqual(pending)
+  })
+
+  it('改成另一位代墊人時清除拿回日期', () => {
+    expect(advanceFields({ advancedBy: 'bob', reimbursed: true, record: done })).toEqual({ advanced_by: 'bob', reimbursed_on: null })
+  })
+
+  it('改為共同錢包時代墊人與拿回日期都清除', () => {
+    expect(advanceFields({ advancedBy: null, reimbursed: true, record: done })).toEqual({ advanced_by: null, reimbursed_on: null })
+  })
+
+  it('原本未拿回或由共同錢包付款時，拿回日期維持 null', () => {
+    expect(advanceFields({ advancedBy: 'amy', reimbursed: true, record: pending })).toEqual(pending)
+    expect(advanceFields({ advancedBy: 'amy', reimbursed: false, record: { advanced_by: null, reimbursed_on: null } })).toEqual(pending)
+  })
+})
+
+describe('已拿回代墊的提醒', () => {
+  const done = { amount: 300, date: '2026-09-19', advanced_by: 'amy', reimbursed_on: '2026-09-20' }
+
+  it('改金額時提醒', () => {
+    expect(needsReimbursedWarning(done, { amount: 350, advancedBy: 'amy' })).toBe(true)
+  })
+
+  it('改成共同錢包或另一位代墊人時提醒', () => {
+    expect(needsReimbursedWarning(done, { amount: 300, advancedBy: null })).toBe(true)
+    expect(needsReimbursedWarning(done, { amount: 300, advancedBy: 'bob' })).toBe(true)
+  })
+
+  it('金額與付款選項都沒變時不提醒（只改日期、內容、分類或改回未拿回）', () => {
+    expect(needsReimbursedWarning(done, { amount: 300, advancedBy: 'amy' })).toBe(false)
+  })
+
+  it('未拿回的代墊、共同錢包付款與新增的消費都不提醒', () => {
+    const change = { amount: 350, advancedBy: 'bob' }
+    expect(needsReimbursedWarning({ ...done, reimbursed_on: null }, change)).toBe(false)
+    expect(needsReimbursedWarning({ ...done, advanced_by: null, reimbursed_on: null }, change)).toBe(false)
+    expect(needsReimbursedWarning(null, change)).toBe(false)
+    expect(needsReimbursedWarning(undefined, change)).toBe(false)
   })
 })

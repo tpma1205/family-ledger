@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { balance, daySummaries, recordsOn, periodStats, categoryExpenses } from './ledger.js'
+import { balance, daySummaries, recordsOn, periodStats, categoryExpenses, pendingAdvances, expectedCash } from './ledger.js'
 
 const d = (amount, date) => ({ amount, date })
 const e = (amount, date, category = 'food') => ({ amount, date, category })
@@ -172,6 +172,78 @@ describe('分類消費清單', () => {
       const list = categoryExpenses(expenses, { ...period, category: c.category })
       expect(list).toHaveLength(c.count)
       expect(list.reduce((s, r) => s + r.amount, 0)).toBe(c.amount)
+    }
+  })
+})
+
+describe('待拿回的代墊', () => {
+  const x = (id, amount, date, created_at, advanced_by = null, reimbursed_on = null) =>
+    ({ id, amount, date, category: 'food', created_at, advanced_by, reimbursed_on })
+  const expenses = [
+    x(1, 300, '2026-09-19', '2026-09-19T12:00:00Z', 'amy'),
+    x(2, 120, '2026-09-19', '2026-09-19T08:00:00Z', 'amy'),
+    x(3, 420, '2026-09-18', '2026-09-20T09:00:00Z', 'amy'),
+    x(4, 80, '2026-09-02', '2026-09-02T10:00:00Z', 'bob'),
+    x(5, 99, '2026-09-01', '2026-09-01T10:00:00Z', 'bob', '2026-09-05'),
+    x(6, 50, '2026-09-01', '2026-09-01T11:00:00Z'),
+  ]
+  const shape = (p) => p.groups.map((g) => [g.memberId, g.total, g.records.map((r) => r.id)])
+
+  it('沒有代墊或全部已拿回時為空', () => {
+    const empty = { count: 0, total: 0, groups: [] }
+    expect(pendingAdvances([])).toEqual(empty)
+    expect(pendingAdvances([expenses[4], expenses[5]])).toEqual(empty)
+  })
+
+  it('兩人都有時依代墊人分組並各自合計，組內依日期、再依 created_at', () => {
+    const p = pendingAdvances(expenses)
+    expect(p.count).toBe(4)
+    expect(p.total).toBe(920)
+    expect(shape(p)).toEqual([['amy', 840, [3, 2, 1]], ['bob', 80, [4]]])
+  })
+
+  it('組與組內的順序不受輸入順序影響', () => {
+    expect(shape(pendingAdvances([...expenses].reverse()))).toEqual([['amy', 840, [3, 2, 1]], ['bob', 80, [4]]])
+  })
+})
+
+describe('錢包應有現金', () => {
+  const adv = (amount, reimbursed_on = null) =>
+    ({ ...e(amount, '2026-09-19'), created_at: '2026-09-19T08:00:00Z', advanced_by: 'amy', reimbursed_on })
+
+  it('沒有代墊時等於餘額，沒有紀錄時為 0', () => {
+    expect(expectedCash([], [])).toBe(0)
+    expect(expectedCash([d(5000, '2026-09-01')], [e(120, '2026-09-19')])).toBe(4880)
+  })
+
+  it('只加回未拿回的代墊', () => {
+    expect(expectedCash([d(5000, '2026-09-01')], [e(120, '2026-09-19'), adv(300), adv(80, '2026-09-20')])).toBe(4800)
+  })
+
+  it('餘額為負時照樣計算', () => {
+    expect(expectedCash([d(100, '2026-09-01')], [e(150, '2026-09-19'), adv(300)])).toBe(-50)
+  })
+})
+
+describe('代墊不影響餘額與統計', () => {
+  it('同一批消費不論共同錢包付款、未拿回或已拿回，balance 與 periodStats 都相同', () => {
+    const deposits = [d(1000, '2026-09-01')]
+    const period = { granularity: 'month', anchor: '2026-09-19' }
+    const variants = [
+      { advanced_by: null, reimbursed_on: null },
+      { advanced_by: 'amy', reimbursed_on: null },
+      { advanced_by: 'amy', reimbursed_on: '2026-09-20' },
+    ]
+    for (const v of variants) {
+      const expenses = [{ ...e(300, '2026-09-19'), ...v }, e(100, '2026-09-18', 'home')]
+      expect(balance(deposits, expenses)).toBe(600)
+      const s = periodStats(expenses, period)
+      expect(s.total).toBe(400)
+      expect(s.byCategory).toEqual([
+        { category: 'food', count: 1, amount: 300, ratio: 0.75 },
+        { category: 'home', count: 1, amount: 100, ratio: 0.25 },
+      ])
+      expect(s.trend[18]).toEqual({ label: '19', amount: 300 })
     }
   })
 })

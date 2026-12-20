@@ -78,7 +78,7 @@ export function findDuplicateInvoice(expenses, invoiceNo) {
   return expenses.find((e) => cleanInvoiceNo(e.invoice_no) === no) ?? null
 }
 
-export function toExpensePayload(draft, { amount, category, categorySource, aiModel, date, source, note, raw }) {
+export function toExpensePayload(draft, { amount, category, categorySource, aiModel, date, source, note, raw, advancedBy }) {
   const payload = {
     amount: amount ?? draft?.amount,
     date,
@@ -86,6 +86,7 @@ export function toExpensePayload(draft, { amount, category, categorySource, aiMo
     category_source: categorySource ?? 'manual',
     note: str(note),
     source: draft ? (source ?? 'receipt') : 'manual',
+    advanced_by: advancedBy ?? null,
   }
   if (aiModel) payload.ai_model = aiModel
   if (!draft) return payload
@@ -106,4 +107,17 @@ export function toExpensePayload(draft, { amount, category, categorySource, aiMo
 // 編輯既有消費：沒改分類保留原來源，改了就是手動（AI 標示消失）
 export function categorySourceOnEdit({ originalCategory, originalSource, category }) {
   return category === originalCategory ? (originalSource ?? 'manual') : 'manual'
+}
+
+// 存檔時的代墊欄位：只有代墊人沒變且仍為已拿回時才保留原拿回日期。record 是編輯前的消費，新增時為空
+export function advanceFields({ advancedBy, reimbursed, record }) {
+  const advanced_by = advancedBy ?? null
+  const keep = reimbursed && advanced_by !== null && record?.advanced_by === advanced_by
+  return { advanced_by, reimbursed_on: keep ? (record.reimbursed_on ?? null) : null }
+}
+
+// 已拿回的代墊改了金額或付款選項時，存檔前要提醒確認錢包現金
+export function needsReimbursedWarning(record, { amount, advancedBy }) {
+  if (!record?.reimbursed_on) return false
+  return amount !== record.amount || (advancedBy ?? null) !== record.advanced_by
 }

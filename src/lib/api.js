@@ -27,8 +27,12 @@ async function fetchAll(table) {
 }
 
 export async function listAll() {
-  const [deposits, expenses] = await Promise.all([fetchAll('deposits'), fetchAll('expenses')])
-  return { deposits, expenses }
+  const [deposits, expenses, members] = await Promise.all([
+    fetchAll('deposits'),
+    fetchAll('expenses'),
+    supabase.from('members').select('id, display_name').order('id').then(unwrap),
+  ])
+  return { deposits, expenses, members }
 }
 
 const table = (kind) => (kind === 'deposit' ? 'deposits' : 'expenses')
@@ -43,6 +47,17 @@ export async function updateRecord(kind, id, fields) {
 
 export async function deleteRecord(kind, id) {
   return supabase.from(table(kind)).delete().eq('id', id).then(unwrap)
+}
+
+// 把多筆代墊一次標記為已拿回；已拿回的或不是代墊的不動，避免蓋掉原拿回日期
+export async function markReimbursed(ids, date) {
+  return supabase
+    .from('expenses')
+    .update({ reimbursed_on: date })
+    .in('id', ids)
+    .not('advanced_by', 'is', null)
+    .is('reimbursed_on', null)
+    .then(unwrap)
 }
 
 // ---- AI（Edge Function `ai`，契約見 .scratch/family-ledger/issues/10） ----
