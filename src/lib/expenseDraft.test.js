@@ -16,6 +16,40 @@ describe('決定存檔動作', () => {
       expect(decideSave({ aiOn: true, note })).toEqual({ action: 'need-note' })
     }
   })
+
+  it('AI 開啟且收據有品項時依品項判斷，內容空白也可以', () => {
+    const items = [{ name: '御飯糰', amount: 70 }, { name: '洗衣精', amount: 199 }]
+    for (const note of ['', null, '全家']) {
+      expect(decideSave({ aiOn: true, note, items })).toEqual({ action: 'classify-items', names: ['御飯糰', '洗衣精'] })
+    }
+  })
+
+  it('品名超過 80 字時截到 80 字送出，不讓請求失敗', () => {
+    const long = '豆'.repeat(85)
+    const { names } = decideSave({ aiOn: true, note: '', items: [{ name: long, amount: 10 }] })
+    expect(names).toEqual(['豆'.repeat(80)])
+  })
+
+  it('截斷不切開罕用字（兩個 UTF-16 單位的字），截斷後的尾端空白也去掉', () => {
+    // 79 個「豆」後接「𩸽」：第 80、81 個單位是同一個字，整個字丟掉
+    const { names } = decideSave({ aiOn: true, note: '', items: [{ name: '豆'.repeat(79) + '𩸽魚', amount: 10 }] })
+    expect(names).toEqual(['豆'.repeat(79)])
+    const spaced = decideSave({ aiOn: true, note: '', items: [{ name: 'a'.repeat(79) + ' bc', amount: 10 }] })
+    expect(spaced.names).toEqual(['a'.repeat(79)])
+  })
+
+  it('品項 60 項以內依品項判斷；超過 60 項改依內容判斷，內容空白時要求填內容', () => {
+    const make = (n) => Array.from({ length: n }, (_, i) => ({ name: `品項${i + 1}`, amount: 10 }))
+    expect(decideSave({ aiOn: true, note: '', items: make(60) }).names).toHaveLength(60)
+    expect(decideSave({ aiOn: true, note: '好市多', items: make(61) })).toEqual({ action: 'call-ai' })
+    expect(decideSave({ aiOn: true, note: ' ', items: make(61) })).toEqual({ action: 'need-note' })
+  })
+
+  it('沒有品項或 AI 關閉時照舊', () => {
+    expect(decideSave({ aiOn: true, note: '', items: [] })).toEqual({ action: 'need-note' })
+    expect(decideSave({ aiOn: true, note: '午餐', items: [] })).toEqual({ action: 'call-ai' })
+    expect(decideSave({ aiOn: false, note: '', items: [{ name: '御飯糰', amount: 70 }] })).toEqual({ action: 'save-manual' })
+  })
 })
 
 describe('整理辨識結果', () => {

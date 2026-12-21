@@ -14,6 +14,7 @@ const ANTHROPIC_VERSION = '2026-10-21'
 const CLASSIFY_TIMEOUT_MS = 2500
 // 品項分類（classifyItems）：用戶端逾時 8000 ms（票 19），這裡要小於它
 const CLASSIFY_ITEMS_TIMEOUT_MS = 7000
+// 用戶端在 src/lib/expenseDraft.js 的 MAX_AI_ITEMS／MAX_AI_ITEM_CHARS 先處理（超過項數改依內容、品名截斷），改一邊要一起改
 const MAX_ITEMS = 60
 const MAX_ITEM_CHARS = 80
 const EXTRACT_TIMEOUT_MS = 20000

@@ -64,9 +64,10 @@ export async function markReimbursed(ids, date) {
 
 // ---- AI（Edge Function `ai`，契約見 .scratch/family-ledger/issues/10） ----
 // 用戶端逾時必須大於 Edge Function 自己的逾時，否則用戶端會先放棄、看不到函式回的 timeout：
-// classify 函式 2500 ms < 此處 3000 ms；extract 函式 20000 ms < 此處 25000 ms。
-// 兩邊的數字在 supabase/functions/ai/index.ts 的 CLASSIFY_TIMEOUT_MS／EXTRACT_TIMEOUT_MS，改一邊要一起改。
+// classify 函式 2500 ms < 此處 3000 ms；classifyItems 函式 7000 ms < 此處 8000 ms；extract 函式 20000 ms < 此處 25000 ms。
+// 兩邊的數字在 supabase/functions/ai/index.ts 的 CLASSIFY_TIMEOUT_MS／CLASSIFY_ITEMS_TIMEOUT_MS／EXTRACT_TIMEOUT_MS，改一邊要一起改。
 export const AI_TIMEOUT_MS = 3000
+export const CLASSIFY_ITEMS_TIMEOUT_MS = 8000
 export const EXTRACT_TIMEOUT_MS = 25000
 const CATEGORY_KEYS = CATEGORIES.map((c) => c.key)
 
@@ -91,6 +92,30 @@ export async function classifyNote(text) {
     if (error) throw error
     if (!data || !CATEGORY_KEYS.includes(data.category)) throw new Error('invalid response')
     return { category: data.category, model: typeof data.model === 'string' ? data.model : null }
+  } catch (e) {
+    console.error(e)
+    throw new AiError(controller.signal.aborted ? 'timeout' : 'failed')
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+// 依收據品項名稱請 Jev 逐項選分類，回傳 { categories, model }，categories 與 names 一一對應；
+// names 須先經 decideSave 處理（筆數與字數在函式上限內）。任何錯誤或逾時都丟 AiError
+export async function classifyItems(names) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), CLASSIFY_ITEMS_TIMEOUT_MS)
+  try {
+    const { data, error } = await supabase.functions.invoke('ai', {
+      body: { action: 'classifyItems', items: names },
+      signal: controller.signal,
+    })
+    if (error) throw error
+    const categories = data?.categories
+    if (!Array.isArray(categories) || categories.length !== names.length || !categories.every((c) => CATEGORY_KEYS.includes(c))) {
+      throw new Error('invalid response')
+    }
+    return { categories, model: typeof data.model === 'string' ? data.model : null }
   } catch (e) {
     console.error(e)
     throw new AiError(controller.signal.aborted ? 'timeout' : 'failed')

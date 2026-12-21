@@ -6,11 +6,12 @@ import {
   advanceFields,
   categorySourceOnEdit,
   decideSave,
+  mainPurchaseCategory,
   findDuplicateInvoice,
   needsReimbursedWarning,
   toExpensePayload,
 } from '../lib/expenseDraft.js'
-import { classifyNote, extractReceipt, DUPLICATE_INVOICE } from '../lib/api.js'
+import { classifyItems, classifyNote, extractReceipt, DUPLICATE_INVOICE } from '../lib/api.js'
 import { fileToJpegBase64 } from '../lib/receiptImage.js'
 import { fmtMoney } from '../lib/money.js'
 import { fmtPurchasedAt } from '../lib/dates.js'
@@ -214,15 +215,24 @@ async function submit() {
       return
     }
     fields.note = note.value.trim() || null
-    const decision = decideSave({ aiOn: aiOn.value, note: note.value })
+    const items = receipt.value?.draft.items
+    const decision = decideSave({ aiOn: aiOn.value, note: note.value, items })
     if (decision.action === 'need-note') {
       window.alert('請填寫內容，或關閉 AI 改手動選分類')
       return
     }
-    if (decision.action === 'call-ai') {
+    if (decision.action === 'call-ai' || decision.action === 'classify-items') {
       classifying.value = true
       try {
-        const { category: picked, model } = await classifyNote(note.value.trim())
+        let picked, model
+        if (decision.action === 'classify-items') {
+          // 收據依主要購買物：Jev 逐項分類，再依品項金額加總選出整張收據的分類
+          const res = await classifyItems(decision.names)
+          picked = mainPurchaseCategory(items.map((it, i) => ({ category: res.categories[i], amount: it.amount })))
+          model = res.model
+        } else {
+          ;({ category: picked, model } = await classifyNote(note.value.trim()))
+        }
         fields.category = picked
         fields.category_source = 'ai'
         if (model) fields.ai_model = model

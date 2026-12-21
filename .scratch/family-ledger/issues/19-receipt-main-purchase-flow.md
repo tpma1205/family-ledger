@@ -1,6 +1,6 @@
 # 19 — 收據存檔改依主要購買物分類
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Blocked by:** 17、18
 

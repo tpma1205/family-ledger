@@ -46,8 +46,26 @@ const cleanItem = (it) => {
   }
 }
 
-export function decideSave({ aiOn, note }) {
+// Edge Function classifyItems 的輸入上限（supabase/functions/ai/index.ts 的 MAX_ITEMS／MAX_ITEM_CHARS），改一邊要一起改
+export const MAX_AI_ITEMS = 60
+export const MAX_AI_ITEM_CHARS = 80
+
+// 函式以 JS 字串長度（UTF-16 單位）計算上限；截斷時不切開代理對，截完再去尾端空白
+const clipName = (name) => {
+  if (name.length <= MAX_AI_ITEM_CHARS) return name
+  let s = name.slice(0, MAX_AI_ITEM_CHARS)
+  if (/[\uD800-\uDBFF]$/.test(s)) s = s.slice(0, -1)
+  return s.trimEnd()
+}
+
+// items：收據品項（normalizeExtraction 整理過）；手動消費不傳。
+// 有品項的收據依主要購買物分類，只看品項，不要求內容欄位有文字。
+// 超過 MAX_AI_ITEMS 項的收據函式會拒收，改照手動消費的規則依內容判斷（只送部分品項會讓占比失真）
+export function decideSave({ aiOn, note, items }) {
   if (!aiOn) return { action: 'save-manual' }
+  if (Array.isArray(items) && items.length > 0 && items.length <= MAX_AI_ITEMS) {
+    return { action: 'classify-items', names: items.map((it) => clipName(it.name)) }
+  }
   if (typeof note !== 'string' || note.trim() === '') return { action: 'need-note' }
   return { action: 'call-ai' }
 }
