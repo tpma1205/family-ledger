@@ -1,6 +1,6 @@
 # 18 — Edge Function 一次判斷多個品項
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Blocked by:** 無
 

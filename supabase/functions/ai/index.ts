@@ -12,6 +12,10 @@ const ANTHROPIC_VERSION = '2026-10-21'
 // 必須小於用戶端的逾時（src/lib/api.js 的 AI_TIMEOUT_MS 3000、EXTRACT_TIMEOUT_MS 25000），
 // 這樣函式能先回 timeout；改一邊要一起改
 const CLASSIFY_TIMEOUT_MS = 2500
+// 品項分類（classifyItems）：用戶端逾時 8000 ms（票 19），這裡要小於它
+const CLASSIFY_ITEMS_TIMEOUT_MS = 7000
+const MAX_ITEMS = 60
+const MAX_ITEM_CHARS = 80
 const EXTRACT_TIMEOUT_MS = 20000
 const MAX_TEXT_CHARS = 500
 const MAX_IMAGE_CHARS = 10_000_000 // Anthropic 單張上限 10 MB（base64 後）
@@ -158,6 +162,42 @@ async function classify(text: string) {
   return { category, model: typeof res.model === 'string' ? res.model : JEV_MODEL }
 }
 
+// 一次 Jev 呼叫判斷所有品項。依公開文件（https://docs.rs/typesafe-jev、
+// https://docs.aimlapi.com/api-references/decision-models/typesafe/jev.md、
+// https://openrouter.ai/docs/api/api-reference/systemone/submit-a-system-one-request）：
+// 一個請求只有一個 state，questions 內的每一題都對同一個 state 平行作答、各自依 key 回傳；
+// 文件沒寫題數上限（只有 context 上限），也沒說明 state 為陣列時會逐項分開判斷。
+// 所以把全部品項編號放進 state，每個品項各出一題 choice，題目指明只看第幾項。
+async function classifyItems(items: string[]) {
+  const key = Deno.env.get('TYPESAFE_API_KEY')
+  if (!key) throw upstream()
+  const state = items.map((name, i) => `${i + 1}. ${name}`).join('\n')
+  const questions: Record<string, unknown> = {}
+  items.forEach((name, i) => {
+    questions[`i${i}`] = {
+      type: 'choice',
+      instructions: `以上是一張收據的品項清單（品名可能是縮寫）。只看第 ${i + 1} 項「${name}」，選出這個品項最適合的家庭記帳消費分類。`,
+      criteria: JEV_CATEGORIES,
+    }
+  })
+  const res = await callJson(
+    JEV_URL,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: JEV_MODEL, state, questions }),
+    },
+    CLASSIFY_ITEMS_TIMEOUT_MS,
+  )
+  // 任何一項缺少或不在清單內，整個請求視為 upstream
+  const categories = items.map((_, i) => {
+    const c = res?.answers?.[`i${i}`]?.choice
+    if (typeof c !== 'string' || !(c in JEV_CATEGORIES)) throw upstream()
+    return c
+  })
+  return { categories, model: typeof res.model === 'string' ? res.model : JEV_MODEL }
+}
+
 const toInt = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null)
 const toNum = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const toStr = (v: unknown) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null)
@@ -237,6 +277,12 @@ async function handle(req: Request) {
   if (body?.action === 'classify') {
     if (typeof body.text !== 'string' || body.text.trim() === '' || body.text.length > MAX_TEXT_CHARS) throw badRequest()
     return await classify(body.text.trim())
+  }
+  if (body?.action === 'classifyItems') {
+    const { items } = body
+    if (!Array.isArray(items) || items.length === 0 || items.length > MAX_ITEMS) throw badRequest()
+    if (!items.every((n: unknown) => typeof n === 'string' && n.trim() !== '' && n.length <= MAX_ITEM_CHARS)) throw badRequest()
+    return await classifyItems(items.map((n: string) => n.trim()))
   }
   if (body?.action === 'extract') {
     const { image, mediaType } = body
