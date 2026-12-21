@@ -62,7 +62,7 @@ export async function markReimbursed(ids, date) {
     .then(unwrap)
 }
 
-// ---- AI（Edge Function `ai`，契約見 .scratch/family-ledger/issues/10） ----
+// ---- AI（Edge Function `ai`，契約見 .scratch/family-ledger/issues/10；classifyItems 見票 10 與 18） ----
 // 用戶端逾時必須大於 Edge Function 自己的逾時，否則用戶端會先放棄、看不到函式回的 timeout：
 // classify 函式 2500 ms < 此處 3000 ms；classifyItems 函式 7000 ms < 此處 8000 ms；extract 函式 20000 ms < 此處 25000 ms。
 // 兩邊的數字在 supabase/functions/ai/index.ts 的 CLASSIFY_TIMEOUT_MS／CLASSIFY_ITEMS_TIMEOUT_MS／EXTRACT_TIMEOUT_MS，改一邊要一起改。
@@ -101,7 +101,7 @@ export async function classifyNote(text) {
 }
 
 // 依收據品項名稱請 Jev 逐項選分類，回傳 { categories, model }，categories 與 names 一一對應；
-// names 須先經 decideSave 處理（筆數與字數在函式上限內）。任何錯誤或逾時都丟 AiError
+// names 取自 expenseDraft.js 的 planItemClassification（已篩掉折扣與空白品名，筆數與字數在函式上限內）。任何錯誤或逾時都丟 AiError
 export async function classifyItems(names) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), CLASSIFY_ITEMS_TIMEOUT_MS)

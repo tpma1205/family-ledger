@@ -19,6 +19,7 @@
 - **介面契約**（票 11、12 依此開發）：POST JSON，標頭帶使用者的 `Authorization: Bearer <JWT>`。
   - `{ "action": "classify", "text": string }` → 200 `{ "category": "food|transport|home|bills|clothing|education|entertainment|other", "model": string }`
   - `{ "action": "extract", "image": <base64 字串，不含 data: 前綴>, "mediaType": "image/jpeg|image/png|image/webp" }` → 200 `{ "draft": { "amount", "date", "purchasedAt", "merchant", "invoiceNo", "sellerTaxId", "subtotal", "tax", "paymentMethod", "items": [{ "name", "qty", "unitPrice", "amount" }] }, "model": string, "raw": object }`，所有欄位可為 `null`；`date` 為 `YYYY-MM-DD`，`purchasedAt` 為帶 +08:00 的 ISO 時間。
+  - `{ "action": "classifyItems", "items": string[] }`（票 18 新增；收據品名，依收據順序）→ 200 `{ "categories": string[], "model": string }`，`categories` 與 `items` 長度、順序一致，每個值都在上述八個分類內；任何一項缺少或不在清單內，整個請求回 `upstream`。輸入上限：1–60 項，每項去頭尾空白後不得為空、長度最多 80 字（JS 字串長度），違反回 `bad_request`（整個請求拒收，用戶端須先篩掉空白品名並截斷）。函式對外部呼叫逾時 7000 ms，用戶端 8000 ms。
   - 錯誤一律 `{ "error": "<code>" }`：`unauthorized`（401 或 403）、`bad_request`（400）、`timeout`（504）、`upstream`（502）。
 - 驗證：`verify_jwt` 開啟，並以呼叫者的 JWT 查 `members` 表（RLS 只讓成員讀到列）確認是成員；非成員回 `unauthorized`，不呼叫任何外部服務。
 - `classify` 的分類結果必須在八個值內；AI 回傳不在清單內視為 `upstream` 錯誤，不要硬塞「其他」。

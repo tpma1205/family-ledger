@@ -9,10 +9,11 @@ const JEV_MODEL = 'jev-latest'
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages'
 const ANTHROPIC_MODEL = 'claude-haiku-5-5'
 const ANTHROPIC_VERSION = '2026-10-21'
-// 必須小於用戶端的逾時（src/lib/api.js 的 AI_TIMEOUT_MS 3000、EXTRACT_TIMEOUT_MS 25000），
-// 這樣函式能先回 timeout；改一邊要一起改
+// 以下三個逾時都必須小於用戶端的逾時（src/lib/api.js），這樣函式能先回 timeout；改一邊要一起改：
+//   classify      2500 ms < AI_TIMEOUT_MS 3000
+//   classifyItems 7000 ms < CLASSIFY_ITEMS_TIMEOUT_MS 8000
+//   extract      20000 ms < EXTRACT_TIMEOUT_MS 25000
 const CLASSIFY_TIMEOUT_MS = 2500
-// 品項分類（classifyItems）：用戶端逾時 8000 ms（票 19），這裡要小於它
 const CLASSIFY_ITEMS_TIMEOUT_MS = 7000
 // 用戶端在 src/lib/expenseDraft.js 的 MAX_AI_ITEMS／MAX_AI_ITEM_CHARS 先處理（超過項數改依內容、品名截斷），改一邊要一起改
 const MAX_ITEMS = 60

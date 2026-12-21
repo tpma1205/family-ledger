@@ -6,7 +6,6 @@ import {
   advanceFields,
   categorySourceOnEdit,
   decideSave,
-  mainPurchaseCategory,
   findDuplicateInvoice,
   needsReimbursedWarning,
   toExpensePayload,
@@ -215,7 +214,8 @@ async function submit() {
       return
     }
     fields.note = note.value.trim() || null
-    const items = receipt.value?.draft.items
+    // 收據品項：新增時是剛辨識的品項；編輯已存的收據消費時是存下的品項（規則相同）
+    const items = receipt.value ? receipt.value.draft.items : savedReceipt.value?.items
     const decision = decideSave({ aiOn: aiOn.value, note: note.value, items })
     if (decision.action === 'need-note') {
       window.alert('請填寫內容，或關閉 AI 改手動選分類')
@@ -226,9 +226,9 @@ async function submit() {
       try {
         let picked, model
         if (decision.action === 'classify-items') {
-          // 收據依主要購買物：Jev 逐項分類，再依品項金額加總選出整張收據的分類
-          const res = await classifyItems(decision.names)
-          picked = mainPurchaseCategory(items.map((it, i) => ({ category: res.categories[i], amount: it.amount })))
+          // 收據依主要購買物：Jev 逐項分類，再依品項金額加總選出整張收據的分類（篩選與對應在 planItemClassification）
+          const res = await classifyItems(decision.plan.names)
+          picked = decision.plan.pickCategory(res.categories)
           model = res.model
         } else {
           ;({ category: picked, model } = await classifyNote(note.value.trim()))
@@ -355,7 +355,7 @@ function del() {
           <ul v-if="savedReceipt.items.length">
             <li v-for="(it, i) in savedReceipt.items" :key="i">
               <span class="it-name">{{ it.name }}<template v-if="it.qty > 1"> ×{{ it.qty }}</template></span>
-              <span v-if="it.amount != null" class="num">${{ fmtMoney(it.amount) }}</span>
+              <span v-if="it.amount != null" class="num">{{ it.amount < 0 ? '-' : '' }}${{ fmtMoney(Math.abs(it.amount)) }}</span>
             </li>
           </ul>
         </div>

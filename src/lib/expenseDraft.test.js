@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { advanceFields, categorySourceOnEdit, decideSave, normalizeExtraction, findDuplicateInvoice, mainPurchaseCategory, needsReimbursedWarning, toExpensePayload } from './expenseDraft.js'
+import { advanceFields, categorySourceOnEdit, decideSave, normalizeExtraction, findDuplicateInvoice, mainPurchaseCategory, needsReimbursedWarning, planItemClassification, toExpensePayload } from './expenseDraft.js'
 
 describe('決定存檔動作', () => {
   it('AI 關閉時直接手動存檔，內容空白也可以', () => {
@@ -20,35 +20,84 @@ describe('決定存檔動作', () => {
   it('AI 開啟且收據有品項時依品項判斷，內容空白也可以', () => {
     const items = [{ name: '御飯糰', amount: 70 }, { name: '洗衣精', amount: 199 }]
     for (const note of ['', null, '全家']) {
-      expect(decideSave({ aiOn: true, note, items })).toEqual({ action: 'classify-items', names: ['御飯糰', '洗衣精'] })
+      const decision = decideSave({ aiOn: true, note, items })
+      expect(decision.action).toBe('classify-items')
+      expect(decision.plan.names).toEqual(['御飯糰', '洗衣精'])
     }
   })
 
-  it('品名超過 80 字時截到 80 字送出，不讓請求失敗', () => {
-    const long = '豆'.repeat(85)
-    const { names } = decideSave({ aiOn: true, note: '', items: [{ name: long, amount: 10 }] })
-    expect(names).toEqual(['豆'.repeat(80)])
-  })
-
-  it('截斷不切開罕用字（兩個 UTF-16 單位的字），截斷後的尾端空白也去掉', () => {
-    // 79 個「豆」後接「𩸽」：第 80、81 個單位是同一個字，整個字丟掉
-    const { names } = decideSave({ aiOn: true, note: '', items: [{ name: '豆'.repeat(79) + '𩸽魚', amount: 10 }] })
-    expect(names).toEqual(['豆'.repeat(79)])
-    const spaced = decideSave({ aiOn: true, note: '', items: [{ name: 'a'.repeat(79) + ' bc', amount: 10 }] })
-    expect(spaced.names).toEqual(['a'.repeat(79)])
-  })
-
-  it('品項 60 項以內依品項判斷；超過 60 項改依內容判斷，內容空白時要求填內容', () => {
+  it('可送的品項超過 60 項改依內容判斷，內容空白時要求填內容', () => {
     const make = (n) => Array.from({ length: n }, (_, i) => ({ name: `品項${i + 1}`, amount: 10 }))
-    expect(decideSave({ aiOn: true, note: '', items: make(60) }).names).toHaveLength(60)
+    expect(decideSave({ aiOn: true, note: '', items: make(60) }).plan.names).toHaveLength(60)
     expect(decideSave({ aiOn: true, note: '好市多', items: make(61) })).toEqual({ action: 'call-ai' })
     expect(decideSave({ aiOn: true, note: ' ', items: make(61) })).toEqual({ action: 'need-note' })
+  })
+
+  it('品項全是折扣或品名空白時，沒有可送的品項，改依內容判斷', () => {
+    const items = [{ name: '折價券', amount: -50 }, { name: '  ', amount: 30 }]
+    expect(decideSave({ aiOn: true, note: '全聯', items })).toEqual({ action: 'call-ai' })
+    expect(decideSave({ aiOn: true, note: '', items })).toEqual({ action: 'need-note' })
   })
 
   it('沒有品項或 AI 關閉時照舊', () => {
     expect(decideSave({ aiOn: true, note: '', items: [] })).toEqual({ action: 'need-note' })
     expect(decideSave({ aiOn: true, note: '午餐', items: [] })).toEqual({ action: 'call-ai' })
     expect(decideSave({ aiOn: false, note: '', items: [{ name: '御飯糰', amount: 70 }] })).toEqual({ action: 'save-manual' })
+  })
+})
+
+describe('收據品項送 AI 與選出主要購買物', () => {
+  it('依收據順序送出品名，Jev 的分類對回各品項金額，選出主要購買物', () => {
+    const plan = planItemClassification([
+      { name: '御飯糰', amount: 70 },
+      { name: '洗衣精', amount: 199 },
+      { name: '牛奶', amount: 89 },
+    ])
+    expect(plan.names).toEqual(['御飯糰', '洗衣精', '牛奶'])
+    expect(plan.pickCategory(['food', 'home', 'food'])).toBe('home')
+  })
+
+  it('折扣（負數金額）不送給 Jev，也不算進品項數量', () => {
+    const plan = planItemClassification([
+      { name: '衛生紙', amount: null },
+      { name: '折價券', amount: -20 },
+      { name: '可樂', amount: null },
+      { name: '會員折扣', amount: -5 },
+      { name: '餅乾', amount: null },
+    ])
+    expect(plan.names).toEqual(['衛生紙', '可樂', '餅乾'])
+    // 三項都沒有金額，比數量：food 兩項勝 home 一項；折扣若被算進 home 就會平手
+    expect(plan.pickCategory(['home', 'food', 'food'])).toBe('food')
+  })
+
+  it('品名空白、不是文字或截斷後變空白的品項不送出（函式會拒收整個請求）', () => {
+    const plan = planItemClassification([
+      { name: '  ', amount: 500 },
+      { name: null, amount: 500 },
+      { name: ' 洗髮精 ', amount: 199 },
+    ])
+    expect(plan.names).toEqual(['洗髮精'])
+    expect(plan.pickCategory(['home'])).toBe('home')
+  })
+
+  it('品名超過 80 字時截到 80 字送出', () => {
+    const plan = planItemClassification([{ name: '豆'.repeat(85), amount: 10 }])
+    expect(plan.names).toEqual(['豆'.repeat(80)])
+  })
+
+  it('截斷不切開罕用字（兩個 UTF-16 單位的字），截斷後的尾端空白也去掉', () => {
+    // 79 個「豆」後接「𩸽」：第 80、81 個單位是同一個字，整個字丟掉
+    expect(planItemClassification([{ name: '豆'.repeat(79) + '𩸽魚', amount: 10 }]).names).toEqual(['豆'.repeat(79)])
+    expect(planItemClassification([{ name: 'a'.repeat(79) + ' bc', amount: 10 }]).names).toEqual(['a'.repeat(79)])
+  })
+
+  it('可送的品項是 60 項時照送，折扣不占名額；超過 60 項或一項都沒有時回 null', () => {
+    const make = (n) => Array.from({ length: n }, (_, i) => ({ name: `品項${i + 1}`, amount: 10 }))
+    expect(planItemClassification([...make(60), { name: '折扣', amount: -10 }]).names).toHaveLength(60)
+    expect(planItemClassification(make(61))).toBeNull()
+    expect(planItemClassification([{ name: '折扣', amount: -10 }])).toBeNull()
+    expect(planItemClassification([])).toBeNull()
+    expect(planItemClassification(undefined)).toBeNull()
   })
 })
 
@@ -124,7 +173,7 @@ describe('整理辨識結果', () => {
       amount: 100,
       items: [
         { name: '茶', unitPrice: 25, amount: 25 },
-        { name: ' 麵包 ', qty: 2, unitPrice: -1, amount: 3.5 },
+        { name: ' 麵包 ', qty: 2, unitPrice: -1, amount: 'x' },
         { name: '', qty: 1, unitPrice: 10, amount: 10 },
         { qty: 1, amount: 10 },
         null,
@@ -134,6 +183,24 @@ describe('整理辨識結果', () => {
       { name: '茶', qty: 1, unitPrice: 25, amount: 25 },
       { name: '麵包', qty: 2, unitPrice: null, amount: null },
     ])
+  })
+
+  it('品項金額：折扣的負數保留，小數四捨五入成整數；銷售額與稅額規則不變', () => {
+    const { draft } = normalizeExtraction({
+      amount: 100,
+      subtotal: 95.5,
+      tax: -1,
+      items: [
+        { name: '鮮奶', amount: 89.6 },
+        { name: '麵包', amount: 35.4 },
+        { name: '折價券', amount: -50 },
+        { name: '會員折扣', amount: -0.4 },
+        { name: '贈品', amount: Infinity },
+      ],
+    })
+    expect(draft.items.map((i) => i.amount)).toEqual([90, 35, -50, 0, null])
+    expect(draft.subtotal).toBeNull()
+    expect(draft.tax).toBeNull()
   })
 })
 
@@ -331,6 +398,16 @@ describe('主要購買物', () => {
       { category: 'food', amount: 60 },
       { category: 'home', amount: 10 },
     ])).toBe('home')
+  })
+
+  it('比金額時，平手看哪個分類先出現有金額的品項，不看沒有金額的品項', () => {
+    expect(mainPurchaseCategory([
+      { category: 'home', amount: null },
+      { category: 'clothing', amount: -30 },
+      { category: 'food', amount: 50 },
+      { category: 'home', amount: 50 },
+      { category: 'clothing', amount: 50 },
+    ])).toBe('food')
   })
 
   it('沒有可用金額且品項數量相同時取先出現的分類', () => {

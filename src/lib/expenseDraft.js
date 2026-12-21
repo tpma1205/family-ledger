@@ -35,6 +35,9 @@ const cleanTaxId = (v) => {
   return s && /^\d{8}$/.test(s) ? s : null
 }
 
+// 品項金額：可為負數（折扣行），小數四捨五入成整數；-0 一律當 0
+const itemAmount = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) || 0 : null)
+
 const cleanItem = (it) => {
   const name = it && typeof it === 'object' ? str(it.name) : null
   if (!name) return null
@@ -42,7 +45,7 @@ const cleanItem = (it) => {
     name,
     qty: Number.isInteger(it.qty) && it.qty > 0 ? it.qty : 1,
     unitPrice: nonNegInt(it.unitPrice),
-    amount: nonNegInt(it.amount),
+    amount: itemAmount(it.amount),
   }
 }
 
@@ -50,22 +53,45 @@ const cleanItem = (it) => {
 export const MAX_AI_ITEMS = 60
 export const MAX_AI_ITEM_CHARS = 80
 
-// 函式以 JS 字串長度（UTF-16 單位）計算上限；截斷時不切開代理對，截完再去尾端空白
+// 函式以 JS 字串長度（UTF-16 單位）計算上限；先去頭尾空白再截，截斷時不切開代理對，截完再去尾端空白。
+// 不是文字或變成空白時回空字串（函式遇到空白品名會拒收整個請求）
 const clipName = (name) => {
-  if (name.length <= MAX_AI_ITEM_CHARS) return name
-  let s = name.slice(0, MAX_AI_ITEM_CHARS)
+  if (typeof name !== 'string') return ''
+  let s = name.trim()
+  if (s.length <= MAX_AI_ITEM_CHARS) return s
+  s = s.slice(0, MAX_AI_ITEM_CHARS)
   if (/[\uD800-\uDBFF]$/.test(s)) s = s.slice(0, -1)
   return s.trimEnd()
 }
 
-// items：收據品項（normalizeExtraction 整理過）；手動消費不傳。
-// 有品項的收據依主要購買物分類，只看品項，不要求內容欄位有文字。
-// 超過 MAX_AI_ITEMS 項的收據函式會拒收，改照手動消費的規則依內容判斷（只送部分品項會讓占比失真）
+// 收據品項送 AI 的計畫：送哪些品名、拿到 Jev 的分類後怎麼選出主要購買物，篩選與對應只在這裡。
+// items：收據品項（新增時是 normalizeExtraction 的 draft.items，編輯時是已存的 items，金額欄位同名 amount）。
+// 負數金額（折扣）的品項不送也不計；品名空白的不送。可送的品項為 0 或超過 MAX_AI_ITEMS 時回 null
+// （超過時只送部分品項會讓占比失真，改依內容判斷）。
+// 回傳 { names, pickCategory(categories) }：categories 須與 names 一一對應（api.js 的 classifyItems 已檢查長度）
+export function planItemClassification(items) {
+  if (!Array.isArray(items)) return null
+  const sent = []
+  for (const it of items) {
+    if (!it || typeof it !== 'object') continue
+    if (typeof it.amount === 'number' && it.amount < 0) continue
+    const name = clipName(it.name)
+    if (name === '') continue
+    sent.push({ name, amount: it.amount })
+  }
+  if (sent.length === 0 || sent.length > MAX_AI_ITEMS) return null
+  return {
+    names: sent.map((it) => it.name),
+    pickCategory: (categories) => mainPurchaseCategory(sent.map((it, i) => ({ category: categories[i], amount: it.amount }))),
+  }
+}
+
+// items：收據品項；手動消費不傳。
+// 有可送品項的收據依主要購買物分類，只看品項，不要求內容欄位有文字；其餘照手動消費的規則依內容判斷
 export function decideSave({ aiOn, note, items }) {
   if (!aiOn) return { action: 'save-manual' }
-  if (Array.isArray(items) && items.length > 0 && items.length <= MAX_AI_ITEMS) {
-    return { action: 'classify-items', names: items.map((it) => clipName(it.name)) }
-  }
+  const plan = planItemClassification(items)
+  if (plan) return { action: 'classify-items', plan }
   if (typeof note !== 'string' || note.trim() === '') return { action: 'need-note' }
   return { action: 'call-ai' }
 }
@@ -142,20 +168,18 @@ export function needsReimbursedWarning(record, { amount, advancedBy }) {
   return amount !== record.amount || (advancedBy ?? null) !== record.advanced_by
 }
 
-// 收據的主要購買物：依各分類的正金額加總取最大；平手取收據上先出現的分類。
-// 全部品項都沒有正金額時，改比品項數量。沒有品項回 null。
+// 收據的主要購買物：依各分類的正金額加總取最大；全部品項都沒有正金額時，改比品項數量。
+// 平手取收據上先出現的分類：比金額時看「第一個有可用金額的品項」，比數量時看「第一個品項」。
+// 沒有品項回 null。
 export function mainPurchaseCategory(items) {
-  // Map 保留插入順序，即各分類在收據上首次出現的順序
+  // Map 保留插入順序：amounts 只在品項有可用金額時才放入，counts 依品項出現順序放入
   const amounts = new Map()
   const counts = new Map()
-  let anyAmount = false
   for (const { category, amount } of items) {
-    const usable = Number.isFinite(amount) && amount > 0 ? amount : 0
-    if (usable > 0) anyAmount = true
-    amounts.set(category, (amounts.get(category) ?? 0) + usable)
+    if (Number.isFinite(amount) && amount > 0) amounts.set(category, (amounts.get(category) ?? 0) + amount)
     counts.set(category, (counts.get(category) ?? 0) + 1)
   }
-  const scores = anyAmount ? amounts : counts
+  const scores = amounts.size > 0 ? amounts : counts
   let best = null
   for (const [category, score] of scores) {
     // 嚴格大於，平手時保留先出現的分類
