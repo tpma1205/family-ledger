@@ -1,6 +1,6 @@
 # 17 — 主要購買物的純函式
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Blocked by:** 無
 

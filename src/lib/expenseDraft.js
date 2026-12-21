@@ -123,3 +123,25 @@ export function needsReimbursedWarning(record, { amount, advancedBy }) {
   if (!record?.reimbursed_on) return false
   return amount !== record.amount || (advancedBy ?? null) !== record.advanced_by
 }
+
+// 收據的主要購買物：依各分類的正金額加總取最大；平手取收據上先出現的分類。
+// 全部品項都沒有正金額時，改比品項數量。沒有品項回 null。
+export function mainPurchaseCategory(items) {
+  // Map 保留插入順序，即各分類在收據上首次出現的順序
+  const amounts = new Map()
+  const counts = new Map()
+  let anyAmount = false
+  for (const { category, amount } of items) {
+    const usable = Number.isFinite(amount) && amount > 0 ? amount : 0
+    if (usable > 0) anyAmount = true
+    amounts.set(category, (amounts.get(category) ?? 0) + usable)
+    counts.set(category, (counts.get(category) ?? 0) + 1)
+  }
+  const scores = anyAmount ? amounts : counts
+  let best = null
+  for (const [category, score] of scores) {
+    // 嚴格大於，平手時保留先出現的分類
+    if (best === null || score > scores.get(best)) best = category
+  }
+  return best
+}

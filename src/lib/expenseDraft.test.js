@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { advanceFields, categorySourceOnEdit, decideSave, normalizeExtraction, findDuplicateInvoice, needsReimbursedWarning, toExpensePayload } from './expenseDraft.js'
+import { advanceFields, categorySourceOnEdit, decideSave, normalizeExtraction, findDuplicateInvoice, mainPurchaseCategory, needsReimbursedWarning, toExpensePayload } from './expenseDraft.js'
 
 describe('決定存檔動作', () => {
   it('AI 關閉時直接手動存檔，內容空白也可以', () => {
@@ -247,5 +247,66 @@ describe('已拿回代墊的提醒', () => {
     expect(needsReimbursedWarning({ ...done, advanced_by: null, reimbursed_on: null }, change)).toBe(false)
     expect(needsReimbursedWarning(null, change)).toBe(false)
     expect(needsReimbursedWarning(undefined, change)).toBe(false)
+  })
+})
+
+describe('主要購買物', () => {
+  it('只有一個分類時回傳該分類', () => {
+    expect(mainPurchaseCategory([
+      { category: 'food', amount: 35 },
+      { category: 'food', amount: 50 },
+    ])).toBe('food')
+  })
+
+  it('混合分類時取金額加總最大的分類，即使品項較少', () => {
+    expect(mainPurchaseCategory([
+      { category: 'food', amount: 30 },
+      { category: 'home', amount: 199 },
+      { category: 'food', amount: 45 },
+      { category: 'food', amount: 60 },
+    ])).toBe('home')
+  })
+
+  it('折扣的負數金額不計入，不會把該分類的加總拉低', () => {
+    expect(mainPurchaseCategory([
+      { category: 'food', amount: 120 },
+      { category: 'home', amount: 100 },
+      { category: 'food', amount: -50 },
+    ])).toBe('food')
+  })
+
+  it('讀不到金額的品項不計入，其他品項照金額比較', () => {
+    expect(mainPurchaseCategory([
+      { category: 'food', amount: null },
+      { category: 'food', amount: null },
+      { category: 'home', amount: 80 },
+    ])).toBe('home')
+  })
+
+  it('所有品項都沒有可用金額時改比品項數量', () => {
+    expect(mainPurchaseCategory([
+      { category: 'home', amount: null },
+      { category: 'food', amount: null },
+      { category: 'food', amount: -20 },
+    ])).toBe('food')
+  })
+
+  it('金額相同時取收據上先出現的分類', () => {
+    expect(mainPurchaseCategory([
+      { category: 'home', amount: 50 },
+      { category: 'food', amount: 60 },
+      { category: 'home', amount: 10 },
+    ])).toBe('home')
+  })
+
+  it('沒有可用金額且品項數量相同時取先出現的分類', () => {
+    expect(mainPurchaseCategory([
+      { category: 'transport', amount: null },
+      { category: 'food', amount: null },
+    ])).toBe('transport')
+  })
+
+  it('沒有品項時回傳 null', () => {
+    expect(mainPurchaseCategory([])).toBeNull()
   })
 })
