@@ -40,7 +40,7 @@ const slices = computed(() => {
 
 <template>
   <svg viewBox="0 0 320 264" class="chart" role="img" :aria-label="`總消費 ${total} 元`">
-    <circle v-if="!byCategory.length" :cx="CX" :cy="CY" :r="R" fill="none" stroke="#e3e9ef" :stroke-width="W" />
+    <circle v-if="!byCategory.length" :cx="CX" :cy="CY" :r="R" fill="none" stroke="var(--hair)" :stroke-width="W" />
     <path v-for="s in slices" :key="s.category" :d="s.path" fill="none" :stroke="s.color" :stroke-width="W" />
 
     <text :x="CX" :y="CY - 8" class="center-label">消費</text>

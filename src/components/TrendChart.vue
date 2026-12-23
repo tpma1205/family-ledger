@@ -8,11 +8,14 @@ const props = defineProps({ trend: Array })
 const canvas = ref(null)
 let chart
 
+// canvas 吃不到 CSS 變數，建圖時讀出目前主題的顏色
+const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+
 const build = () => ({
   labels: props.trend.map((t) => t.label),
   datasets: [{
     data: props.trend.map((t) => t.amount),
-    backgroundColor: '#e2503c',
+    backgroundColor: cssVar('--expense'),
     borderRadius: 3,
     maxBarThickness: 18,
   }],
@@ -35,13 +38,13 @@ onMounted(() => {
       scales: {
         x: {
           grid: { display: false },
-          ticks: { font: { size: 10 }, color: '#6b7a88', maxRotation: 0, autoSkip: true, maxTicksLimit: 12 },
+          ticks: { font: { size: 10 }, color: cssVar('--muted'), maxRotation: 0, autoSkip: true, maxTicksLimit: 12 },
         },
         y: {
           beginAtZero: true,
-          grid: { color: '#eef2f6' },
+          grid: { color: cssVar('--chart-grid') },
           border: { display: false },
-          ticks: { font: { size: 10 }, color: '#6b7a88', maxTicksLimit: 5, callback: (v) => (v >= 1000 ? v / 1000 + 'k' : v) },
+          ticks: { font: { size: 10 }, color: cssVar('--muted'), maxTicksLimit: 5, callback: (v) => (v >= 1000 ? v / 1000 + 'k' : v) },
         },
       },
     },

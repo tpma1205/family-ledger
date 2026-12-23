@@ -153,14 +153,14 @@ watch(() => pending.value.count, (count) => {
 .balance { display: flex; flex-direction: column; margin-top: 18px; }
 .label { font-size: 13px; opacity: .8; }
 .amount { font-size: 40px; font-weight: 500; line-height: 1.15; letter-spacing: -.01em; }
-.amount.negative { color: #a33a2a; }
+.amount.negative { color: var(--sky-negative); }
 .amount.pending { opacity: .4; }
 .amount.failed { display: flex; align-items: center; gap: 12px; font-size: 20px; line-height: 46px; }
 .retry { font-size: 13px; border: 1px solid currentColor; border-radius: 999px; padding: 4px 12px; }
 
 .advances { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-top: 8px; font-size: 13px; }
-.pending-link { font-size: 13px; font-weight: 500; background: rgba(255, 255, 255, .45); border-radius: 999px; padding: 7px 12px; }
-.pending-link:active { background: rgba(255, 255, 255, .65); }
+.pending-link { font-size: 13px; font-weight: 500; background: var(--sky-tint); border-radius: 999px; padding: 7px 12px; }
+.pending-link:active { background: var(--sky-tint-active); }
 
 .calendar-card {
   margin: 12px 12px 0;
@@ -192,7 +192,7 @@ watch(() => pending.value.count, (count) => {
   color: #fff;
   font-size: 32px;
   line-height: 1;
-  box-shadow: 0 6px 16px rgba(47, 111, 149, .35);
+  box-shadow: 0 6px 16px var(--fab-shadow);
   z-index: 25;
 }
 </style>

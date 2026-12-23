@@ -97,6 +97,7 @@ const isNow = computed(() => anchor.value.slice(0, current.value.prefixLen) === 
 
 <style scoped>
 .sky {
+  --sky-overlap: 24px; /* 下方甜甜圈卡片往上疊的高度 */
   background: var(--sky);
   color: var(--sky-ink);
   padding: calc(env(safe-area-inset-top) + 12px) 20px 40px;
@@ -104,13 +105,13 @@ const isNow = computed(() => anchor.value.slice(0, current.value.prefixLen) === 
   gap: 12px;
   justify-items: center;
 }
-.seg { display: flex; background: rgba(255, 255, 255, .35); border-radius: 999px; padding: 3px; }
+.seg { display: flex; background: var(--seg-tint); border-radius: 999px; padding: 3px; }
 .seg button { width: 56px; height: 30px; border-radius: 999px; font-size: 14px; color: var(--sky-ink); }
-.seg button.on { background: var(--card); font-weight: 500; }
+.seg button.on { background: var(--card); color: var(--seg-on-ink); font-weight: 500; }
 .nav { display: flex; align-items: center; gap: 4px; }
 .arrow { width: 36px; height: 36px; font-size: 24px; border-radius: 50%; }
 .title { font-size: 20px; font-weight: 500; min-width: 160px; text-align: center; }
-.now { font-size: 12px; border: 1px solid rgba(29, 75, 104, .35); border-radius: 999px; padding: 3px 10px; }
+.now { font-size: 12px; border: 1px solid var(--sky-line); border-radius: 999px; padding: 3px 10px; }
 
 .card { margin: 12px 12px 0; background: var(--card); border-radius: var(--radius); padding: 14px; }
 .card.doughnut { margin-top: -24px; padding: 8px 8px 4px; }

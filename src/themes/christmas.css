@@ -1,0 +1,57 @@
+/* 聖誕主題（北歐毛衣）：只在 <html data-theme="christmas"> 時生效，開關在 src/theme.js。
+   紅色保留給消費，裝飾只放在頂欄與登入頁，不進月曆格、清單與表單。 */
+:root[data-theme='christmas'] {
+  --sky: #1f4d3a;
+  --sky-deep: #28674c;
+  --sky-ink: #fbf3e2;
+  --sky-negative: #ffb9a8;
+  --sky-tint: rgba(255, 255, 255, .16);
+  --sky-tint-active: rgba(255, 255, 255, .28);
+  --sky-line: rgba(251, 243, 226, .5);
+  --seg-tint: rgba(255, 255, 255, .16);
+  --seg-on-ink: #1f4d3a;
+  --selected-expense: #ffc4b5;
+  --selected-deposit: #a9e6c4;
+  --fab-shadow: rgba(31, 77, 58, .35);
+  --page: #faf5ec;
+  --page-outer: #efe6d6;
+  --card: #fffdf9;
+  --ink: #2b2a26;
+  --muted: #776f61;
+  --hair: #eee5d6;
+  --chart-grid: #f3ecdf;
+  --expense: #c8321f;
+  --deposit: #1b8054;
+  --deposit-soft: #e3f1e6;
+  --expense-soft: #fbe7df;
+  --knit-h: 58px;
+}
+
+/* 針織圖紋貼在頂欄底部；--sky-overlap 是被下方卡片蓋住的高度 */
+[data-theme='christmas'] header.sky {
+  padding-bottom: calc(var(--knit-h) + var(--sky-overlap, 0px) + 16px);
+  background: url('./knit.svg') center bottom var(--sky-overlap, 0px) / auto var(--knit-h) repeat-x var(--sky);
+}
+
+/* 登入頁上下各一條，矮螢幕跟著縮小 */
+[data-theme='christmas'] .login {
+  --login-knit-h: min(115px, 13vh);
+  background:
+    url('./knit.svg') center top / auto var(--login-knit-h) repeat-x,
+    url('./knit.svg') center bottom / auto var(--login-knit-h) repeat-x,
+    var(--sky);
+}
+[data-theme='christmas'] .login .sky { background: none; }
+
+/* 縫線邊；鍵盤焦點時讓位給原本的外框 */
+[data-theme='christmas'] .cell.selected:not(:focus-visible) {
+  outline: 1px dashed rgba(251, 243, 226, .75);
+  outline-offset: -3px;
+}
+[data-theme='christmas'] .fab::before {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border: 1.5px dashed var(--sky-ink);
+  border-radius: 50%;
+}
