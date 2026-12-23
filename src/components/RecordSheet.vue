@@ -16,6 +16,9 @@ import { fmtMoney } from '../lib/money.js'
 import { fmtPurchasedAt } from '../lib/dates.js'
 import CategoryIcon from './CategoryIcon.vue'
 import AiStar from './AiStar.vue'
+import { useHoldUpdate } from '../composables/useAutoUpdate.js'
+
+useHoldUpdate()
 
 // AI 開關記在本機：各裝置獨立，首次使用預設開啟；讀不到就當開啟
 const AI_PREF_KEY = 'ledger.aiCategory'

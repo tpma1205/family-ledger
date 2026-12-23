@@ -4,6 +4,9 @@ import { categoryOf } from '../lib/categories.js'
 import { formatShortDate } from '../lib/dates.js'
 import { fmtMoney } from '../lib/money.js'
 import { sum } from '../lib/ledger.js'
+import { useHoldUpdate } from '../composables/useAutoUpdate.js'
+
+useHoldUpdate()
 
 // 待拿回清單：pending 由父層即時算好傳入（pendingAdvances 的輸出）
 const props = defineProps({ pending: Object, members: Array, myId: String, busy: Boolean })
