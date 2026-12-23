@@ -25,6 +25,10 @@ npx vitest run -t "餘額"   # 只跑符合名稱的測試
 
 日期一律是 `'YYYY-MM-DD'` 字串，比較與分組都用字串前綴，不轉 Date、不涉時區（ADR-0003）。日期運算集中在 `src/lib/dates.js`，金額格式在 `src/lib/money.js`。`expenses.purchased_at`（收據上的消費時刻，`timestamptz`）是唯一例外，只存不參與統計與分組。
 
+## 主題
+
+`src/theme.js` 的 `THEME` 決定全站主題：`'default'`（原本的淺藍）或 `'christmas'`，改這一行再 push 就能切換。預設色都是 `src/styles.css` 的 CSS 變數，主題檔（`src/themes/*.css`）只覆寫變數並加裝飾；元件裡不要寫死會隨主題改變的顏色。
+
 ## 資料與權限
 
 - 兩張紀錄表 `deposits` / `expenses`，外加 `members` 表列出兩位成員的 auth id。

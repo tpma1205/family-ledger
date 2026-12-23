@@ -50,6 +50,6 @@ const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
 .cell.selected { background: var(--sky); }
 .cell.selected .day { color: var(--sky-ink); font-weight: 700; }
 .sum { font-size: 10px; line-height: 1.2; }
-.cell.selected .sum.expense { color: #8f2f21; }
-.cell.selected .sum.deposit { color: #0f5c40; }
+.cell.selected .sum.expense { color: var(--selected-expense); }
+.cell.selected .sum.deposit { color: var(--selected-deposit); }
 </style>
