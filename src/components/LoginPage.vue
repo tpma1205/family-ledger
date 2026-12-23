@@ -1,6 +1,9 @@
 <script setup>
 import { ref } from 'vue'
 import { useAuth } from '../composables/useAuth.js'
+import { useHoldUpdate } from '../composables/useAutoUpdate.js'
+
+useHoldUpdate()
 
 const { signIn } = useAuth()
 const email = ref('')
